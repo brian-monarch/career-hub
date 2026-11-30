@@ -29,6 +29,15 @@ export async function requireUser(request: Request, opts: { needsClaude?: boolea
   return data.user;
 }
 
+/** A 400 whose `error` says what to fix, e.g. `headline: Too big: expected string to have <=2000 characters`. */
+export function badRequest(issues: { path: PropertyKey[]; message: string }[]): Response {
+  const detail = issues
+    .slice(0, 3)
+    .map((i) => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message))
+    .join("; ");
+  return json(400, { error: detail ? `Request rejected. ${detail}` : "Bad request", issues });
+}
+
 /** Maps Claude API errors to a response the app can show. Rethrows anything else. */
 export function claudeErrorResponse(err: unknown): Response {
   if (err instanceof Anthropic.RateLimitError) return json(429, { error: "Rate limited by the Claude API. Wait a minute and retry." });

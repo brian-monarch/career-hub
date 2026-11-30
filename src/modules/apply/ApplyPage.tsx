@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Fit } from "@shared/jobs";
-import type { CoverLetter, TailoredResume, TailorResponse } from "@shared/apply";
+import { LIMITS, type CoverLetter, type TailoredResume, type TailorResponse } from "@shared/apply";
 import { Button } from "@/platform/ui/Button";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
 import { supabase } from "@/platform/data/supabase";
@@ -112,7 +112,10 @@ export function ApplyPage() {
             )}
             <div className="mt-4">
               <Label htmlFor="instr">Anything to emphasize (optional)</Label>
-              <textarea id="instr" className="field text-sm" rows={3} placeholder="e.g. Lead with the platform work; mention I'm local." value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+              <textarea id="instr" className="field text-sm" rows={3} maxLength={LIMITS.instructions} placeholder="e.g. Lead with the platform work; mention I'm local." value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+              {instructions.length > LIMITS.instructions * 0.8 && (
+                <p className="mt-1 text-right text-xs text-stone-500">{instructions.length.toLocaleString()} / {LIMITS.instructions.toLocaleString()}</p>
+              )}
             </div>
             <div className="mt-4 flex flex-col gap-2">
               <Button onClick={() => generate.mutate("resume")} disabled={!posting || !base || generate.isPending}>

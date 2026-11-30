@@ -1,16 +1,44 @@
 import { z } from "zod";
 
+/**
+ * Character limits shared by the UI (input maxLength and counters) and the API.
+ * Context fields (profile, posting text, fit notes) are trimmed to fit rather than
+ * rejected, so a long saved profile or job description never blocks tailoring.
+ */
+export const LIMITS = {
+  profileAbout: 8000,
+  instructions: 2000,
+  baseResume: 40000,
+  company: 200,
+  title: 500,
+  description: 60000,
+  fitNotes: 8000,
+} as const;
+
+/** Optional text that is trimmed to `max` characters instead of failing validation. */
+const context = (max: number) =>
+  z
+    .string()
+    .nullish()
+    .transform((v) => (v ? v.slice(0, max) : v));
+
 export const TailorRequestSchema = z.object({
   kind: z.enum(["resume", "cover_letter"]),
-  baseResume: z.string().min(200).max(40000),
+  baseResume: z
+    .string()
+    .min(200, "Your base resume is too short. Paste the full resume (200+ characters).")
+    .max(LIMITS.baseResume, `Your base resume is over ${LIMITS.baseResume.toLocaleString()} characters. Trim it and save again.`),
   posting: z.object({
-    company: z.string().max(200),
-    title: z.string().max(300),
-    description: z.string().max(60000).nullish(),
-    fitNotes: z.string().max(4000).nullish(),
+    company: z.string().transform((v) => v.slice(0, LIMITS.company)),
+    title: z.string().transform((v) => v.slice(0, LIMITS.title)),
+    description: context(LIMITS.description),
+    fitNotes: context(LIMITS.fitNotes),
   }),
-  headline: z.string().max(2000).nullish(),
-  instructions: z.string().max(2000).nullish(),
+  headline: context(LIMITS.profileAbout),
+  instructions: z
+    .string()
+    .max(LIMITS.instructions, `"Anything to emphasize" is over ${LIMITS.instructions.toLocaleString()} characters. Shorten it.`)
+    .nullish(),
 });
 export type TailorRequest = z.infer<typeof TailorRequestSchema>;
 

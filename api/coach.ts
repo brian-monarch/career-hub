@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { claudeErrorResponse, json, requireUser } from "../server/http.js";
+import { badRequest, claudeErrorResponse, json, requireUser } from "../server/http.js";
 import {
   CoachRequestSchema,
   FeedbackSchema,
@@ -72,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
   if (user instanceof Response) return user;
 
   const parsed = CoachRequestSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return json(400, { error: "Bad request", issues: parsed.error.issues });
+  if (!parsed.success) return badRequest(parsed.error.issues);
 
   const client = new Anthropic();
   try {

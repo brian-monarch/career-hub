@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { CoverLetterSchema, TailorRequestSchema, TailoredResumeSchema, type TailorRequest, type TailorResponse } from "../shared/apply.js";
-import { claudeErrorResponse, json, requireUser } from "../server/http.js";
+import { badRequest, claudeErrorResponse, json, requireUser } from "../server/http.js";
 
 export const config = { maxDuration: 300 };
 
@@ -44,7 +44,7 @@ export async function POST(request: Request): Promise<Response> {
   if (user instanceof Response) return user;
 
   const parsed = TailorRequestSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return json(400, { error: "Bad request", issues: parsed.error.issues });
+  if (!parsed.success) return badRequest(parsed.error.issues);
   const req = parsed.data;
 
   const client = new Anthropic();

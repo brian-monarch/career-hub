@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/platform/ui/Button";
 import { Card, Label, PageHeader } from "@/platform/ui/primitives";
 import type { SearchProfileRow } from "@/platform/data/types";
+import { LIMITS } from "@shared/apply";
 import { EMPTY_PROFILE, useProfile, useSaveProfile } from "./data";
 
 const LIST_FIELDS: { key: "target_titles" | "target_levels" | "domains" | "locations"; label: string; placeholder: string }[] = [
@@ -79,15 +80,19 @@ export function PreferencesPage() {
       <Card>
         <form onSubmit={submit} className="space-y-5">
           <div>
-            <Label htmlFor="headline">Who you are, in two or three sentences</Label>
+            <Label htmlFor="headline">Who you are</Label>
             <textarea
               id="headline"
               className="field text-sm"
-              rows={3}
-              placeholder="e.g. Product leader with 15 years in data platforms; former Director leading PM teams..."
+              rows={5}
+              maxLength={LIMITS.profileAbout}
+              placeholder="e.g. Product leader with 15 years in data platforms; former Director leading PM teams... Your LinkedIn About can go here too."
               value={form.headline ?? ""}
               onChange={(e) => set("headline", e.target.value)}
             />
+            <p className="mt-1 text-right text-xs text-stone-500">
+              {(form.headline ?? "").length.toLocaleString()} / {LIMITS.profileAbout.toLocaleString()} · used for fit scores, tailored resumes and cover letters
+            </p>
           </div>
           <div className="grid gap-5 md:grid-cols-2">
             {LIST_FIELDS.map((f) => (

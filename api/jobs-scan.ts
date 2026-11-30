@@ -1,6 +1,6 @@
 import { ScanRequestSchema, type ScanResponse } from "../shared/jobs.js";
 import { ADAPTERS } from "../server/ats.js";
-import { json, requireUser } from "../server/http.js";
+import { badRequest, json, requireUser } from "../server/http.js";
 
 export const config = { maxDuration: 60 };
 
@@ -10,7 +10,7 @@ export async function POST(request: Request): Promise<Response> {
   if (user instanceof Response) return user;
 
   const parsed = ScanRequestSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return json(400, { error: "Bad request", issues: parsed.error.issues });
+  if (!parsed.success) return badRequest(parsed.error.issues);
 
   const results = await Promise.all(
     parsed.data.companies.map(async (c) => {
