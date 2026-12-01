@@ -59,7 +59,6 @@ export async function POST(request: Request): Promise<Response> {
     });
     const jobs = res.parsed_output?.jobs ?? [];
     const rows = jobs.map((j) => ({
-      user_id: user.id,
       company_name: j.company,
       source: "email_alert",
       external_id: j.job_id ?? j.url ?? `${j.company}|${j.title}`.toLowerCase(),
@@ -67,13 +66,13 @@ export async function POST(request: Request): Promise<Response> {
       url: j.url,
       location: j.location,
       description: j.snippet,
-      status: "new",
     }));
     let added = 0;
     if (rows.length) {
-      const { data, error } = await db.from("job_matches").upsert(rows, { onConflict: "user_id,source,external_id", ignoreDuplicates: true }).select("id");
+      // Skips roles already seen from any source (same company + title), so alerts never re-add a role.
+      const { data, error } = await db.rpc("ch_ingest_matches", { p_user: user.id, p_rows: rows });
       if (error) throw new Error(error.message);
-      added = data?.length ?? 0;
+      added = (data as { added: number }).added;
     }
     // Keep a short excerpt of non-alert mail (e.g. Gmail's forwarding confirmation code) so it can be read in the app.
     await db.from("inbound_emails").insert({ ...log, parsed_count: added, error: jobs.length ? null : body.slice(0, 600) });

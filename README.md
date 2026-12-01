@@ -18,7 +18,8 @@ src/
 shared/            schemas shared by the browser and the API (coach rubric, fit score, job-board detection)
 server/            server-only helpers: session check, job-board adapters (Greenhouse, Lever, Ashby, Workday)
 api/coach.ts       scores an interview answer with Claude
-api/jobs-scan.ts   pulls product-leadership roles from watchlist companies' public job boards
+api/job-feed.ts    the automated job feed (daily Vercel Cron + "Run now"): clean up, scan, triage, score, release the best 5
+api/company-suggest.ts  weekly: finds companies similar to the watchlist with a scannable job board
 api/jobs-score.ts  extracts a posting's details and scores fit 1-10 against your search preferences
 api/tailor.ts      tailors the base resume or writes a cover letter for a pipeline role (facts from the base resume only)
 api/inbound-email.ts  receives forwarded job alert emails (via workers/email-ingest.js on Cloudflare) and adds the jobs to Discover
@@ -34,6 +35,23 @@ Each job to be done is its own module sharing one login, one database and one de
 3. `api/coach.ts` sends the answer, the rubric, the chosen story and the posting to Claude and gets back typed JSON: six 1-5 scores with evidence, the missing proof point, every "we" that should be "I", a tighter rewrite, and one follow-up probe.
 4. "Answer the follow-up" turns the probe into the next question, with earlier answers as context.
 5. Every take and its feedback are saved; Progress shows the rubric trend and which stories are interview-ready (three answers at 4.0+).
+
+## How the job feed works
+
+Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you press **Run now** on Discover, `api/job-feed.ts`:
+
+1. Deletes roles older than 21 days (by posting date, else the date found) that you did not add to the pipeline.
+2. Finds roles from three kinds of source:
+   - every watchlist company with a Greenhouse, Lever, Ashby or Workday board, including **suggested** companies;
+   - job-site APIs when their keys are set: **JSearch** (Google for Jobs, which carries LinkedIn, Indeed, Glassdoor and company sites) and **Adzuna**, searched with your target titles, metro and remote preference;
+   - forwarded LinkedIn job alert emails (`api/inbound-email.ts`).
+3. Holds back only roles you have never seen. `job_seen` remembers every role by its source id and by company + normalized title, so reposts, the same role from two sources, dismissed roles, deleted roles and pipeline roles never come back. When a duplicate brings a fuller description (for example a LinkedIn alert later found through JSearch), the existing copy is filled in.
+4. Pre-screens held roles cheaply (Claude Haiku), then fully scores the 12 most promising (Claude Opus) against your Preferences and recent dismiss reasons.
+5. Releases your best few into the review queue: up to **New roles per day** (default 5) at or above **Lowest fit to show** (default 6), both in Preferences. Everything else waits under **Held back** and can win a later day's slots until it is 21 days old.
+
+`api/company-suggest.ts` runs weekly (and from **Find similar companies** on Watchlist): Claude proposes companies like your watchlist on culture, reputation, location and role/domain fit; only those whose job board answers are added, marked Suggested. Removed companies are never suggested again. LinkedIn itself is never scraped.
+
+Each run is logged in `feed_runs` and summarized above the Discover table.
 
 ## Setup
 
@@ -55,7 +73,11 @@ Vercel > career-hub > Settings > Environment Variables (all environments):
 | `VITE_SUPABASE_URL` | `https://qhmohtyjvgasmabfggdp.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Supabase > Project Settings > API Keys > `anon` / publishable key |
 | `ANTHROPIC_API_KEY` | Anthropic Console > API Keys (set a monthly spend limit) |
-| `ALLOWED_EMAILS` | your email; only these accounts can call the coach |
+| `ALLOWED_EMAILS` | your email; only these accounts can call the coach. The first one owns scheduled runs |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase > Project Settings > API Keys > `service_role` / secret key (server only; used by the job feed and email ingest) |
+| `CRON_SECRET` | any long random string; Vercel sends it on scheduled runs so nobody else can trigger the feed |
+| `JSEARCH_API_KEY` | optional: RapidAPI key subscribed to JSearch (free Basic plan) |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | optional: from developer.adzuna.com |
 
 Redeploy after adding them.
 
