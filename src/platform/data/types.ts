@@ -120,3 +120,18 @@ export type SearchProfileRow = {
   deal_breakers: string | null;
   boosts: string | null;
 };
+
+export type FeedRun = {
+  id: string;
+  trigger: "schedule" | "manual";
+  started_at: string;
+  finished_at: string | null;
+  companies_scanned: number;
+  found: number;
+  added: number;
+  duplicates: number;
+  too_old: number;
+  scored: number;
+  pruned: number;
+  errors: string[];
+};

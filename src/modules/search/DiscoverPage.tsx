@@ -1,71 +1,114 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/platform/data/supabase";
 import type { Fit } from "@shared/jobs";
 import { Button } from "@/platform/ui/Button";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
-import type { JobMatch } from "@/platform/data/types";
+import type { FeedRun, JobMatch } from "@/platform/data/types";
 import {
   addPastedPosting,
   profileComplete,
   profileForApi,
-  scanWatchlist,
   useCompanies,
   useDismissMatch,
+  useFeedRuns,
   useMatches,
   useProfile,
   usePromoteMatch,
   useRescore,
   useRestoreMatch,
-  type ScanProgress,
+  useRunFeed,
 } from "./data";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
 
 const DISMISS_REASONS = ["Level", "Comp", "Location", "Domain", "Company", "Not interested"];
+/** Roles not added to the pipeline are cleaned up at this age (see api/job-feed.ts). */
+const MAX_AGE_DAYS = 21;
+const DAY = 86_400_000;
+const MIN_SCORES = [0, 5, 6, 7] as const;
+
+type SortKey = "score" | "age" | "company";
+type View = "queue" | "dismissed";
+
+function readPref<T>(key: string, fallback: T): T {
+  try {
+    const v = localStorage.getItem(key);
+    return v == null ? fallback : (JSON.parse(v) as T);
+  } catch {
+    return fallback;
+  }
+}
+function writePref(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* private mode: preference just isn't remembered */
+  }
+}
+
+/** Age in days, by posting date when the board gives one, else when it was found. */
+function ageDays(m: JobMatch) {
+  return Math.max(0, Math.floor((Date.now() - new Date(m.posted_at ?? m.found_at).getTime()) / DAY));
+}
+
+function timeAgo(iso: string) {
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} hr ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+}
 
 export function DiscoverPage() {
-  const qc = useQueryClient();
   const { data: profile, isLoading: loadingProfile } = useProfile();
   const { data: companies = [] } = useCompanies();
   const { data: matches = [], isLoading } = useMatches();
-  const [scan, setScan] = useState<ScanProgress | null>(null);
-  const [scanError, setScanError] = useState("");
-  const [showLower, setShowLower] = useState(false);
-  const [showDismissed, setShowDismissed] = useState(false);
+  const [view, setView] = useState<View>("queue");
+  const [minScore, setMinScoreState] = useState<number>(() => readPref("discover.minScore", 6));
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "score", desc: true });
 
-  const scannable = companies.filter((c) => c.watchlist && c.ats && c.ats !== "other").length;
+  const setMinScore = (n: number) => {
+    setMinScoreState(n);
+    writePref("discover.minScore", n);
+  };
+
   const ready = profileComplete(profile);
+  const scannable = companies.filter((c) => c.watchlist && c.ats && c.ats !== "other").length;
 
-  async function runScan() {
-    if (!ready) return;
-    setScanError("");
-    try {
-      await scanWatchlist(companies, profileForApi(profile), (p) => {
-        setScan(p);
-        qc.invalidateQueries({ queryKey: ["job_matches"] });
-      });
-    } catch (e) {
-      setScanError((e as Error).message);
-      setScan(null);
-    }
-    qc.invalidateQueries({ queryKey: ["companies"] });
-  }
-
-  const inbox = matches.filter((m) => m.status === "new");
-  const strong = inbox.filter((m) => (m.fit_score ?? 0) >= 6);
-  const unscored = inbox.filter((m) => m.fit_score == null);
-  const lower = inbox.filter((m) => m.fit_score != null && m.fit_score < 6);
+  const queue = matches.filter((m) => m.status === "new");
   const dismissed = matches.filter((m) => m.status === "dismissed");
+  const base = view === "queue" ? queue : dismissed;
+  const hiddenLow = view === "queue" ? queue.filter((m) => m.fit_score != null && m.fit_score < minScore).length : 0;
+
+  const rows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = base.filter(
+      (m) =>
+        (view === "dismissed" || m.fit_score == null || m.fit_score >= minScore) &&
+        (!q || `${m.title} ${m.company_name} ${m.location ?? ""}`.toLowerCase().includes(q)),
+    );
+    const dir = sort.desc ? -1 : 1;
+    const byScore = (a: JobMatch, b: JobMatch) => {
+      // Unscored roles sit below scored ones whichever way the column is sorted.
+      if (a.fit_score == null || b.fit_score == null) return (a.fit_score == null ? 1 : 0) - (b.fit_score == null ? 1 : 0);
+      return dir * (a.fit_score - b.fit_score);
+    };
+    return filtered.sort((a, b) => {
+      const primary =
+        sort.key === "score" ? byScore(a, b) : sort.key === "age" ? dir * (ageDays(a) - ageDays(b)) : dir * a.company_name.localeCompare(b.company_name);
+      return primary || byScore(a, b) || new Date(b.found_at).getTime() - new Date(a.found_at).getTime();
+    });
+  }, [base, view, minScore, query, sort]);
 
   if (loadingProfile) return null;
 
   return (
     <>
       <PageHeader eyebrow="Search" title="Discover">
-        <Button onClick={runScan} disabled={!ready || !scannable || (scan != null && scan.phase !== "done")}>
-          {scan && scan.phase === "scanning" ? "Scanning…" : scan && scan.phase === "scoring" ? `Scoring ${scan.scored}/${scan.found}…` : "Scan watchlist"}
-        </Button>
+        <RunNowButton disabled={!ready || !scannable} />
       </PageHeader>
 
       {!ready && (
@@ -82,61 +125,166 @@ export function DiscoverPage() {
           No scannable companies yet. Add careers pages on the <Link to="/watchlist" className="text-brass-300 hover:underline">watchlist</Link>, or paste a posting below.
         </p>
       )}
-      {scan?.phase === "done" && (
-        <p className="mb-4 text-sm text-stone-400">
-          Scan finished: {scan.found} new {scan.found === 1 ? "role" : "roles"} found.
-          {scan.errors.length > 0 && <span className="text-terracotta-300"> {scan.errors.join(" · ")}</span>}
-        </p>
-      )}
-      {scanError && <p className="mb-4 text-sm text-terracotta-300">{scanError}</p>}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <div className="space-y-6">
-          {isLoading ? null : inbox.length === 0 ? (
-            <Empty title="Inbox is empty">Scan your watchlist or paste a posting. New roles land here with a fit score.</Empty>
-          ) : (
-            <>
-              {strong.length > 0 && <Section title={`Worth your time · ${strong.length}`} items={strong} />}
-              {unscored.length > 0 && <Section title={`Waiting for a score · ${unscored.length}`} items={unscored} />}
-              {lower.length > 0 && (
-                <div>
-                  <button className="eyebrow cursor-pointer hover:text-stone-200" onClick={() => setShowLower((v) => !v)}>
-                    {showLower ? "−" : "+"} {lower.length} lower-fit {lower.length === 1 ? "role" : "roles"}
-                  </button>
-                  <p className="mt-1 text-xs text-stone-500">Scored under 6 against your preferences. That's about the role, not about you.</p>
-                  {showLower && <div className="mt-3 space-y-3">{lower.map((m) => <MatchCard key={m.id} match={m} />)}</div>}
-                </div>
-              )}
-            </>
-          )}
-          {dismissed.length > 0 && (
-            <div>
-              <button className="eyebrow cursor-pointer hover:text-stone-200" onClick={() => setShowDismissed((v) => !v)}>
-                {showDismissed ? "−" : "+"} {dismissed.length} dismissed
-              </button>
-              {showDismissed && <div className="mt-3 space-y-3">{dismissed.map((m) => <MatchCard key={m.id} match={m} />)}</div>}
-            </div>
+      <FeedStatus />
+
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <div className="flex rounded-md border border-stone-700 p-0.5 text-sm">
+          <Tab active={view === "queue"} onClick={() => setView("queue")}>Review queue · {queue.length}</Tab>
+          <Tab active={view === "dismissed"} onClick={() => setView("dismissed")}>Dismissed · {dismissed.length}</Tab>
+        </div>
+        {view === "queue" && (
+          <div className="flex items-center gap-1 text-sm" role="group" aria-label="Minimum fit score">
+            <span className="mr-1 text-xs text-stone-500">Fit</span>
+            {MIN_SCORES.map((n) => (
+              <Tab key={n} active={minScore === n} onClick={() => setMinScore(n)} compact>
+                {n === 0 ? "All" : `${n}+`}
+              </Tab>
+            ))}
+          </div>
+        )}
+        <input
+          className="field ml-auto max-w-56 py-1.5 text-sm"
+          placeholder="Filter by role, company, place"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Filter roles"
+        />
+      </div>
+
+      {isLoading ? null : rows.length === 0 ? (
+        <Empty title={view === "queue" ? "Nothing to review" : "Nothing dismissed"}>
+          {view === "queue"
+            ? hiddenLow
+              ? `${hiddenLow} lower-fit ${hiddenLow === 1 ? "role is" : "roles are"} hidden by the fit filter.`
+              : "New roles land here with a fit score after each daily run."
+            : "Roles you pass on show up here until they're cleaned up."}
+        </Empty>
+      ) : (
+        <div className="card overflow-x-auto shadow-deep">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-stone-700 text-xs text-stone-500">
+              <tr>
+                <SortHeader label="Fit" k="score" sort={sort} setSort={setSort} className="w-14 pl-4" />
+                <th className="px-3 py-2.5 font-medium">Role</th>
+                <SortHeader label="Company" k="company" sort={sort} setSort={setSort} className="hidden sm:table-cell" />
+                <th className="hidden px-3 py-2.5 font-medium md:table-cell">Location</th>
+                <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Comp</th>
+                <SortHeader label="Age" k="age" sort={sort} setSort={setSort} />
+                <th className="px-3 py-2.5 pr-4 sm:w-24"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => <MatchRow key={m.id} match={m} />)}
+            </tbody>
+          </table>
+          {hiddenLow > 0 && (
+            <p className="border-t border-stone-700 px-4 py-2.5 text-xs text-stone-500">
+              {hiddenLow} lower-fit {hiddenLow === 1 ? "role" : "roles"} hidden. That's about the role, not about you.{" "}
+              <button className="cursor-pointer text-stone-400 underline-offset-2 hover:underline" onClick={() => setMinScore(0)}>Show all</button>
+            </p>
           )}
         </div>
-        <div className="space-y-6">
-          <PasteCard disabled={!ready} />
-          <EmailIntake />
-        </div>
+      )}
+
+      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+        <PasteCard disabled={!ready} />
+        <EmailIntake />
       </div>
     </>
   );
 }
 
-function Section({ title, items }: { title: string; items: JobMatch[] }) {
+function Tab({ active, onClick, children, compact }: { active: boolean; onClick: () => void; children: ReactNode; compact?: boolean }) {
   return (
-    <div>
-      <p className="eyebrow mb-3">{title}</p>
-      <div className="space-y-3">{items.map((m) => <MatchCard key={m.id} match={m} />)}</div>
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={`cursor-pointer rounded ${compact ? "px-2 py-1 text-xs" : "px-3 py-1"} transition-colors duration-150 ${
+        active ? "bg-navy-800 text-stone-100" : "text-stone-400 hover:text-stone-200"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function SortHeader({
+  label,
+  k,
+  sort,
+  setSort,
+  className = "",
+}: {
+  label: string;
+  k: SortKey;
+  sort: { key: SortKey; desc: boolean };
+  setSort: (s: { key: SortKey; desc: boolean }) => void;
+  className?: string;
+}) {
+  const active = sort.key === k;
+  return (
+    <th className={`px-3 py-2.5 font-medium ${className}`} aria-sort={active ? (sort.desc ? "descending" : "ascending") : "none"}>
+      <button
+        className={`cursor-pointer hover:text-stone-200 ${active ? "text-stone-200" : ""}`}
+        onClick={() => setSort({ key: k, desc: active ? !sort.desc : k !== "company" })}
+      >
+        {label} {active && (sort.desc ? "↓" : "↑")}
+      </button>
+    </th>
+  );
+}
+
+function RunNowButton({ disabled }: { disabled: boolean }) {
+  const run = useRunFeed();
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button onClick={() => run.mutate()} disabled={disabled || run.isPending} title="Runs the daily job now: clean up, scan, add new roles, score">
+        {run.isPending ? "Running… (up to 5 min)" : "Run now"}
+      </Button>
+      {run.error && <p className="max-w-xs text-right text-xs text-terracotta-300">{(run.error as Error).message}</p>}
     </div>
   );
 }
 
-function MatchCard({ match: m }: { match: JobMatch }) {
+function FeedStatus() {
+  const { data: runs = [] } = useFeedRuns();
+  const [showErrors, setShowErrors] = useState(false);
+  const last = runs.find((r) => r.finished_at) as FeedRun | undefined;
+  const running = runs.find((r) => !r.finished_at && Date.now() - new Date(r.started_at).getTime() < 6 * 60_000);
+  const lastScheduled = runs.find((r) => r.trigger === "schedule");
+
+  return (
+    <div className="mb-6 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-stone-400">
+      <span>
+        <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-sage-400 align-middle" aria-hidden />
+        Runs daily around 5 AM Central. Roles you don't add to the pipeline clear after {MAX_AGE_DAYS} days.
+      </span>
+      {running && <span className="text-brass-300">Run in progress, started {timeAgo(running.started_at)}.</span>}
+      {last ? (
+        <span>
+          Last run {timeAgo(last.finished_at!)}: <span className="text-stone-200">{last.added} new</span> of {last.found} on {last.companies_scanned}{" "}
+          {last.companies_scanned === 1 ? "board" : "boards"} · {last.duplicates} already seen · {last.scored} scored · {last.pruned} cleaned up
+          {last.errors.length > 0 && (
+            <button className="ml-2 cursor-pointer text-terracotta-300 hover:underline" onClick={() => setShowErrors((v) => !v)}>
+              {last.errors.length} {last.errors.length === 1 ? "issue" : "issues"}
+            </button>
+          )}
+        </span>
+      ) : (
+        !running && <span>No runs yet. Use Run now, or wait for the first scheduled run.</span>
+      )}
+      {runs.length > 0 && !lastScheduled && <span className="text-stone-500">The schedule hasn't run yet.</span>}
+      {showErrors && last && (
+        <ul className="mt-1 w-full list-disc space-y-0.5 pl-5 text-terracotta-300">
+          {last.errors.map((e, i) => <li key={i}>{e}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function MatchRow({ match: m }: { match: JobMatch }) {
   const [open, setOpen] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const promote = usePromoteMatch();
@@ -146,74 +294,114 @@ function MatchCard({ match: m }: { match: JobMatch }) {
   const { data: profile } = useProfile();
   const fit = m.fit_detail as Fit | null;
   const comp = formatComp(m.comp_min, m.comp_max);
+  const age = ageDays(m);
+  const clearsIn = MAX_AGE_DAYS - age;
+  const scorable = (m.description?.length ?? 0) >= 40;
+  const error = promote.error || rescore.error || dismiss.error;
 
   return (
-    <div className={`card p-4 transition-shadow duration-150 hover:shadow-deep ${m.status === "dismissed" ? "opacity-60" : ""}`}>
-      <div className="flex gap-4">
-        <FitBadge score={m.fit_score} />
-        <div className="min-w-0 flex-1">
-          <button onClick={() => setOpen((v) => !v)} className="block w-full cursor-pointer text-left">
-            <p className="font-medium text-stone-100">{m.title}</p>
-            <p className="mt-0.5 text-sm text-stone-400">
-              {m.company_name}
-              {m.location && ` · ${m.location}`}
-              {comp && <span className="font-mono"> · {comp}</span>}
-            </p>
-            {m.fit_summary && <p className="mt-2 text-sm text-stone-300">{m.fit_summary}</p>}
-          </button>
-          {open && fit && (
-            <div className="mt-4 animate-fade">
-              <FitDetail fit={fit} />
-            </div>
+    <Fragment>
+      <tr
+        className={`cursor-pointer border-b border-stone-700/60 transition-colors duration-150 hover:bg-navy-800/50 ${open ? "bg-navy-800/40" : ""} ${
+          m.status === "dismissed" ? "opacity-60" : ""
+        }`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <td className="py-3 pl-4 pr-3 align-top"><FitBadge score={m.fit_score} /></td>
+        <td className="max-w-md px-3 py-3 align-top">
+          <p className="font-medium text-stone-100">{m.title}</p>
+          <p className="text-xs text-stone-400 sm:hidden">{m.company_name}</p>
+          {m.fit_summary ? (
+            <p className={`mt-1 text-xs text-stone-400 ${open ? "" : "line-clamp-1"}`}>{m.fit_summary}</p>
+          ) : (
+            <p className="mt-1 text-xs text-stone-500">{scorable ? "Scores on the next run." : "No description came through. Open the row to score it."}</p>
           )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {m.status === "new" && (
-              <>
-                <Button className="px-3 py-1.5 text-xs" onClick={() => promote.mutate(m)} disabled={promote.isPending}>
-                  {promote.isPending ? "Adding…" : "Add to pipeline"}
-                </Button>
-                {dismissing ? (
-                  DISMISS_REASONS.map((r) => (
+        </td>
+        <td className="hidden px-3 py-3 align-top text-stone-300 sm:table-cell">{m.company_name}</td>
+        <td className="hidden max-w-48 truncate px-3 py-3 align-top text-stone-400 md:table-cell" title={m.location ?? undefined}>{m.location ?? "–"}</td>
+        <td className="hidden whitespace-nowrap px-3 py-3 align-top font-mono text-xs text-stone-400 lg:table-cell">{comp ?? "–"}</td>
+        <td className="whitespace-nowrap px-3 py-3 align-top text-xs">
+          <span className="text-stone-400">{age}d</span>
+          {m.status !== "promoted" && clearsIn <= 5 && (
+            <span className="block text-terracotta-300">{clearsIn <= 0 ? "clears next run" : `clears in ${clearsIn}d`}</span>
+          )}
+        </td>
+        <td className="px-3 py-3 pr-4 text-right align-top" onClick={(e) => e.stopPropagation()}>
+          {m.status === "new" ? (
+            <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end">
+              <Button className="px-2 py-1 text-xs" onClick={() => promote.mutate(m)} disabled={promote.isPending} title="Add to pipeline">
+                {promote.isPending ? "…" : "Add"}
+              </Button>
+              <Button
+                variant="ghost"
+                className="px-2 py-1 text-xs"
+                title="Dismiss"
+                aria-label="Dismiss"
+                onClick={() => {
+                  setDismissing(true);
+                  setOpen(true);
+                }}
+              >
+                ✕
+              </Button>
+            </div>
+          ) : (
+            <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => restore.mutate(m.id)}>Restore</Button>
+          )}
+        </td>
+      </tr>
+      {open && (
+        <tr className="border-b border-stone-700/60 bg-navy-950/40">
+          <td colSpan={7} className="px-4 pb-5 pt-3">
+            <div className="animate-fade space-y-4">
+              {dismissing && m.status === "new" && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-stone-400">Why pass? It tunes future scores.</span>
+                  {DISMISS_REASONS.map((r) => (
                     <Button key={r} variant="secondary" className="px-2 py-1 text-xs" onClick={() => dismiss.mutate({ id: m.id, reason: r })}>
                       {r}
                     </Button>
-                  ))
-                ) : (
-                  <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setDismissing(true)}>Dismiss</Button>
+                  ))}
+                  <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setDismissing(false)}>Cancel</Button>
+                </div>
+              )}
+              {m.status === "dismissed" && m.dismiss_reason && <p className="text-xs text-stone-400">Dismissed: {m.dismiss_reason}</p>}
+              {fit ? (
+                <FitDetail fit={fit} />
+              ) : (
+                <p className="text-sm text-stone-400">
+                  {scorable
+                    ? "Not scored yet. The next run scores it, or score it now."
+                    : "No description came through for this one. Open the posting, then paste its description into Paste a posting below to score it."}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500">
+                <span>Source: {m.source.replace("_", " ")}</span>
+                <span>Found {new Date(m.found_at).toLocaleDateString()}</span>
+                {m.posted_at && <span>Posted {new Date(m.posted_at).toLocaleDateString()}</span>}
+                {profile && scorable && (
+                  <Button
+                    variant={m.fit_score == null ? "secondary" : "ghost"}
+                    className="px-3 py-1 text-xs"
+                    disabled={rescore.isPending}
+                    title={m.fit_score == null ? undefined : "Score again with your current preferences"}
+                    onClick={() => rescore.mutate({ profile: profileForApi(profile), match: m })}
+                  >
+                    {rescore.isPending ? "Scoring…" : m.fit_score == null ? "Score now" : "Rescore"}
+                  </Button>
                 )}
-              </>
-            )}
-            {m.status === "dismissed" && (
-              <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => restore.mutate(m.id)}>
-                Restore{m.dismiss_reason && ` (dismissed: ${m.dismiss_reason})`}
-              </Button>
-            )}
-            {m.fit_score == null && (m.description?.length ?? 0) < 40 && (
-              <span className="text-xs text-stone-500">No description came through for this one. Open the posting, then paste its description on the right to score it.</span>
-            )}
-            {profile && (m.description?.length ?? 0) >= 40 && (
-              <Button
-                variant={m.fit_score == null ? "secondary" : "ghost"}
-                className="px-3 py-1.5 text-xs"
-                disabled={rescore.isPending}
-                title={m.fit_score == null ? undefined : "Score again with your current preferences"}
-                onClick={() => rescore.mutate({ profile: profileForApi(profile), match: m })}
-              >
-                {rescore.isPending ? "Scoring…" : m.fit_score == null ? "Score" : "Rescore"}
-              </Button>
-            )}
-            {m.url && (
-              <a href={m.url} target="_blank" rel="noreferrer" className="ml-auto text-xs text-stone-400 hover:text-stone-200">
-                Open posting ↗
-              </a>
-            )}
-          </div>
-          {(promote.error || rescore.error) && (
-            <p className="mt-2 text-xs text-terracotta-300">{((promote.error || rescore.error) as Error).message}</p>
-          )}
-        </div>
-      </div>
-    </div>
+                {m.url && (
+                  <a href={m.url} target="_blank" rel="noreferrer" className="ml-auto text-stone-400 hover:text-stone-200">
+                    Open posting ↗
+                  </a>
+                )}
+              </div>
+              {error && <p className="text-xs text-terracotta-300">{(error as Error).message}</p>}
+            </div>
+          </td>
+        </tr>
+      )}
+    </Fragment>
   );
 }
 
