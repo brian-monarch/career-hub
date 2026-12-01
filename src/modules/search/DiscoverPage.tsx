@@ -13,6 +13,8 @@ import {
   useCompanies,
   useDismissMatch,
   useFeedRuns,
+  useHeld,
+  useReleaseMatch,
   useMatches,
   useProfile,
   usePromoteMatch,
@@ -29,7 +31,7 @@ const DAY = 86_400_000;
 const MIN_SCORES = [0, 5, 6, 7] as const;
 
 type SortKey = "score" | "age" | "company";
-type View = "queue" | "dismissed";
+type View = "queue" | "held" | "dismissed";
 
 function readPref<T>(key: string, fallback: T): T {
   try {
@@ -80,20 +82,24 @@ export function DiscoverPage() {
 
   const queue = matches.filter((m) => m.status === "new");
   const dismissed = matches.filter((m) => m.status === "dismissed");
-  const base = view === "queue" ? queue : dismissed;
+  const { data: held = [], isLoading: loadingHeld } = useHeld(view === "held");
+  const base = view === "queue" ? queue : view === "held" ? held : dismissed;
   const hiddenLow = view === "queue" ? queue.filter((m) => m.fit_score != null && m.fit_score < minScore).length : 0;
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = base.filter(
       (m) =>
-        (view === "dismissed" || m.fit_score == null || m.fit_score >= minScore) &&
+        (view !== "queue" || m.fit_score == null || m.fit_score >= minScore) &&
         (!q || `${m.title} ${m.company_name} ${m.location ?? ""}`.toLowerCase().includes(q)),
     );
     const dir = sort.desc ? -1 : 1;
     const byScore = (a: JobMatch, b: JobMatch) => {
       // Unscored roles sit below scored ones whichever way the column is sorted.
-      if (a.fit_score == null || b.fit_score == null) return (a.fit_score == null ? 1 : 0) - (b.fit_score == null ? 1 : 0);
+      if (a.fit_score == null || b.fit_score == null) {
+        if (a.fit_score != null || b.fit_score != null) return (a.fit_score == null ? 1 : 0) - (b.fit_score == null ? 1 : 0);
+        return dir * ((a.triage_score ?? 0) - (b.triage_score ?? 0));
+      }
       return dir * (a.fit_score - b.fit_score);
     };
     return filtered.sort((a, b) => {
@@ -131,6 +137,7 @@ export function DiscoverPage() {
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <div className="flex rounded-md border border-stone-700 p-0.5 text-sm">
           <Tab active={view === "queue"} onClick={() => setView("queue")}>Review queue · {queue.length}</Tab>
+          <Tab active={view === "held"} onClick={() => setView("held")}>Held back</Tab>
           <Tab active={view === "dismissed"} onClick={() => setView("dismissed")}>Dismissed · {dismissed.length}</Tab>
         </div>
         {view === "queue" && (
@@ -152,13 +159,21 @@ export function DiscoverPage() {
         />
       </div>
 
-      {isLoading ? null : rows.length === 0 ? (
-        <Empty title={view === "queue" ? "Nothing to review" : "Nothing dismissed"}>
+      {view === "held" && (
+        <p className="mb-3 max-w-3xl text-xs text-stone-500">
+          Roles found but not in today&apos;s top {profile?.daily_new_limit ?? 5}. They compete for later days&apos; slots until they&apos;re 21 days old. A
+          faded score is the quick pre-screen; a full score comes when a role looks promising.
+        </p>
+      )}
+      {isLoading || (view === "held" && loadingHeld) ? null : rows.length === 0 ? (
+        <Empty title={view === "queue" ? "Nothing to review" : view === "held" ? "Nothing held back" : "Nothing dismissed"}>
           {view === "queue"
             ? hiddenLow
               ? `${hiddenLow} lower-fit ${hiddenLow === 1 ? "role is" : "roles are"} hidden by the fit filter.`
-              : "New roles land here with a fit score after each daily run."
-            : "Roles you pass on show up here until they're cleaned up."}
+              : `Your best ${profile?.daily_new_limit ?? 5} new roles land here each morning.`
+            : view === "held"
+              ? "Everything found so far has been released or cleaned up."
+              : "Roles you pass on show up here until they're cleaned up."}
         </Empty>
       ) : (
         <div className="card overflow-x-auto shadow-deep">
@@ -263,8 +278,8 @@ function FeedStatus() {
       {running && <span className="text-brass-300">Run in progress, started {timeAgo(running.started_at)}.</span>}
       {last ? (
         <span>
-          Last run {timeAgo(last.finished_at!)}: <span className="text-stone-200">{last.added} new</span> of {last.found} on {last.companies_scanned}{" "}
-          {last.companies_scanned === 1 ? "board" : "boards"} · {last.duplicates} already seen · {last.scored} scored · {last.pruned} cleaned up
+          Last run {timeAgo(last.finished_at!)}: <span className="text-stone-200">{last.released ?? 0} added to your queue</span> · {last.added} new found
+          of {last.found} from {sourceSummary(last)} · {last.duplicates} already seen · {last.scored} scored · {last.pruned} cleaned up
           {last.errors.length > 0 && (
             <button className="ml-2 cursor-pointer text-terracotta-300 hover:underline" onClick={() => setShowErrors((v) => !v)}>
               {last.errors.length} {last.errors.length === 1 ? "issue" : "issues"}
@@ -284,12 +299,22 @@ function FeedStatus() {
   );
 }
 
+const SOURCE_LABEL: Record<string, string> = { jsearch: "job sites", adzuna: "Adzuna" };
+
+function sourceSummary(run: FeedRun) {
+  const sites = Object.entries(run.sources ?? {})
+    .filter(([k]) => SOURCE_LABEL[k])
+    .map(([k, n]) => `${n} ${SOURCE_LABEL[k]}`);
+  return [`${run.companies_scanned} company ${run.companies_scanned === 1 ? "board" : "boards"}`, ...sites].join(", ");
+}
+
 function MatchRow({ match: m }: { match: JobMatch }) {
   const [open, setOpen] = useState(false);
   const [dismissing, setDismissing] = useState(false);
   const promote = usePromoteMatch();
   const dismiss = useDismissMatch();
   const restore = useRestoreMatch();
+  const releaseNow = useReleaseMatch();
   const rescore = useRescore();
   const { data: profile } = useProfile();
   const fit = m.fit_detail as Fit | null;
@@ -307,7 +332,15 @@ function MatchRow({ match: m }: { match: JobMatch }) {
         }`}
         onClick={() => setOpen((v) => !v)}
       >
-        <td className="py-3 pl-4 pr-3 align-top"><FitBadge score={m.fit_score} /></td>
+        <td className="py-3 pl-4 pr-3 align-top">
+          {m.fit_score == null && m.triage_score != null ? (
+            <span title="Quick pre-screen, not a full score" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-dashed border-stone-700 font-mono text-sm text-stone-500">
+              ~{m.triage_score}
+            </span>
+          ) : (
+            <FitBadge score={m.fit_score} />
+          )}
+        </td>
         <td className="max-w-md px-3 py-3 align-top">
           <p className="font-medium text-stone-100">{m.title}</p>
           <p className="text-xs text-stone-400 sm:hidden">{m.company_name}</p>
@@ -317,7 +350,10 @@ function MatchRow({ match: m }: { match: JobMatch }) {
             <p className="mt-1 text-xs text-stone-500">{scorable ? "Scores on the next run." : "No description came through. Open the row to score it."}</p>
           )}
         </td>
-        <td className="hidden px-3 py-3 align-top text-stone-300 sm:table-cell">{m.company_name}</td>
+        <td className="hidden px-3 py-3 align-top text-stone-300 sm:table-cell">
+          {m.company_name}
+          {m.via && <span className="block text-xs text-stone-500">via {m.via}</span>}
+        </td>
         <td className="hidden max-w-48 truncate px-3 py-3 align-top text-stone-400 md:table-cell" title={m.location ?? undefined}>{m.location ?? "–"}</td>
         <td className="hidden whitespace-nowrap px-3 py-3 align-top font-mono text-xs text-stone-400 lg:table-cell">{comp ?? "–"}</td>
         <td className="whitespace-nowrap px-3 py-3 align-top text-xs">
@@ -327,7 +363,13 @@ function MatchRow({ match: m }: { match: JobMatch }) {
           )}
         </td>
         <td className="px-3 py-3 pr-4 text-right align-top" onClick={(e) => e.stopPropagation()}>
-          {m.status === "new" ? (
+          {m.status === "held" ? (
+            <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end">
+              <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => releaseNow.mutate(m.id)} disabled={releaseNow.isPending} title="Move to the review queue now">
+                Queue
+              </Button>
+            </div>
+          ) : m.status === "new" ? (
             <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end">
               <Button className="px-2 py-1 text-xs" onClick={() => promote.mutate(m)} disabled={promote.isPending} title="Add to pipeline">
                 {promote.isPending ? "…" : "Add"}
@@ -376,7 +418,7 @@ function MatchRow({ match: m }: { match: JobMatch }) {
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500">
-                <span>Source: {m.source.replace("_", " ")}</span>
+                <span>Source: {m.via ?? m.source.replace("_", " ")}</span>
                 <span>Found {new Date(m.found_at).toLocaleDateString()}</span>
                 {m.posted_at && <span>Posted {new Date(m.posted_at).toLocaleDateString()}</span>}
                 {profile && scorable && (

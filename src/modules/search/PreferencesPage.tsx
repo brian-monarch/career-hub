@@ -40,6 +40,8 @@ export function PreferencesPage() {
       must_haves: p.must_haves ?? "",
       deal_breakers: p.deal_breakers ?? "",
       boosts: p.boosts ?? "",
+      daily_new_limit: String(p.daily_new_limit ?? 5),
+      release_min_score: String(p.release_min_score ?? 6),
     });
     setRemoteOk(p.remote_ok);
   }, [data]);
@@ -64,6 +66,8 @@ export function PreferencesPage() {
       must_haves: form.must_haves || null,
       deal_breakers: form.deal_breakers || null,
       boosts: form.boosts || null,
+      daily_new_limit: Math.min(25, Math.max(1, Math.round(Number(form.daily_new_limit) || 5))),
+      release_min_score: Math.min(10, Math.max(1, Math.round(Number(form.release_min_score) || 6))),
     };
     await save.mutateAsync(row);
     setSaved(true);
@@ -133,6 +137,19 @@ export function PreferencesPage() {
           <div>
             <Label htmlFor="boosts">Boosts: what makes a company worth a look outside your domains</Label>
             <textarea id="boosts" className="field text-sm" rows={2} placeholder="e.g. Well respected; local; tech-oriented; an industry you care about" value={form.boosts ?? ""} onChange={(e) => set("boosts", e.target.value)} />
+          </div>
+          <div className="grid gap-5 md:grid-cols-4">
+            <div>
+              <Label htmlFor="daily">New roles per day</Label>
+              <input id="daily" type="number" min={1} max={25} className="field font-mono text-sm" value={form.daily_new_limit ?? "5"} onChange={(e) => set("daily_new_limit", e.target.value)} />
+            </div>
+            <div>
+              <Label htmlFor="minrel">Lowest fit to show</Label>
+              <input id="minrel" type="number" min={1} max={10} className="field font-mono text-sm" value={form.release_min_score ?? "6"} onChange={(e) => set("release_min_score", e.target.value)} />
+            </div>
+            <p className="self-end pb-2 text-xs text-stone-500 md:col-span-2">
+              The daily feed adds only your best few new roles to Discover. The rest wait in Held back and can win a later day&apos;s slots.
+            </p>
           </div>
           {save.error && <p className="text-sm text-terracotta-300">{(save.error as Error).message}</p>}
           <div className="flex items-center gap-3">

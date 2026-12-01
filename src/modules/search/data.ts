@@ -30,6 +30,8 @@ export const EMPTY_PROFILE: SearchProfileRow = {
   must_haves: "",
   deal_breakers: "",
   boosts: "",
+  daily_new_limit: 5,
+  release_min_score: 6,
 };
 
 export function useProfile() {
@@ -90,6 +92,7 @@ export function useMatches() {
         await supabase
           .from("job_matches")
           .select("*")
+          .neq("status", "held")
           .order("fit_score", { ascending: false, nullsFirst: false })
           .order("found_at", { ascending: false })
           .limit(500),
@@ -133,7 +136,39 @@ async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "titl
 
 /* ───────────── Automated feed ───────────── */
 
-export type FeedRunResult = Pick<FeedRun, "companies_scanned" | "found" | "added" | "duplicates" | "too_old" | "scored" | "pruned" | "errors">;
+export type FeedRunResult = Pick<
+  FeedRun,
+  "companies_scanned" | "found" | "added" | "duplicates" | "too_old" | "scored" | "triaged" | "released" | "pruned" | "sources" | "errors"
+>;
+
+/** Roles found but not released yet: they compete for tomorrow's slots until they are 21 days old. */
+export function useHeld(enabled: boolean) {
+  return useQuery({
+    queryKey: ["job_matches", "held"],
+    enabled,
+    queryFn: async () =>
+      unwrap<JobMatch[]>(
+        await supabase
+          .from("job_matches")
+          .select("*")
+          .eq("status", "held")
+          .order("fit_score", { ascending: false, nullsFirst: false })
+          .order("triage_score", { ascending: false, nullsFirst: false })
+          .limit(200),
+      ),
+  });
+}
+
+export type SuggestResult = { proposed: number; added: { name: string; reason: string }[]; unverified: string[] };
+
+/** Asks for companies similar to the watchlist; only ones with a job board we can scan are added. */
+export function useSuggestCompanies() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => callApi<SuggestResult>("/api/company-suggest", {}),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["companies"] }),
+  });
+}
 
 /** Runs the same job as the daily schedule: clean up, scan the watchlist, add new roles, score them. */
 export function useRunFeed() {
@@ -205,6 +240,15 @@ export function useDismissMatch() {
   return useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string | null }) =>
       unwrap(await supabase.from("job_matches").update({ status: "dismissed", dismiss_reason: reason }).eq("id", id)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["job_matches"] }),
+  });
+}
+
+/** Moves a held role into the review queue by hand (does not use a daily slot). */
+export function useReleaseMatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => unwrap(await supabase.from("job_matches").update({ status: "new" }).eq("id", id)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["job_matches"] }),
   });
 }
