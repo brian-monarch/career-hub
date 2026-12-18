@@ -28,8 +28,7 @@ export async function jsearch(p: SearchProfile, maxQueries: number): Promise<Sou
     if (metro) queries.push({ query: `${t} in ${metro}`, remote: false });
     if (remote) queries.push({ query: t, remote: true });
   }
-  type JS = {
-    data?: {
+  type JSJob = {
       job_id: string;
       employer_name: string;
       job_title: string;
@@ -44,16 +43,16 @@ export async function jsearch(p: SearchProfile, maxQueries: number): Promise<Sou
       job_min_salary?: number | null;
       job_max_salary?: number | null;
       job_salary_period?: string | null;
-    }[];
   };
+  // v5 of the API (search-v2) nests results under data.jobs; v4 (/search) returned data as the array.
+  type JS = { data?: JSJob[] | { jobs?: JSJob[] } };
   const out: SourcedJob[] = [];
   const failures: string[] = [];
   for (const [i, q] of queries.slice(0, maxQueries).entries()) {
     if (i) await sleep(1100); // free tier allows about one request a second
-    const url = new URL("https://jsearch.p.rapidapi.com/search");
+    const url = new URL("https://jsearch.p.rapidapi.com/search-v2");
     url.search = new URLSearchParams({
       query: q.query,
-      page: "1",
       num_pages: "1",
       country: "us",
       date_posted: "week",
@@ -75,7 +74,8 @@ export async function jsearch(p: SearchProfile, maxQueries: number): Promise<Sou
       failures.push(`"${q.query}"${q.remote ? " (remote)" : ""} ${msg}`);
       continue;
     }
-    for (const j of body.data ?? []) {
+    const jobs = Array.isArray(body.data) ? body.data : (body.data?.jobs ?? []);
+    for (const j of jobs) {
       if (!isProductLeadershipTitle(j.job_title)) continue;
       const yearly = j.job_salary_period === "YEAR";
       out.push({
