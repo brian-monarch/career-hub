@@ -61,6 +61,9 @@ export type Company = {
   ats_config: { slug?: string; host?: string; tenant?: string; site?: string } | null;
   last_scanned_at: string | null;
   notes: string | null;
+  origin: "manual" | "suggested";
+  suggest_reason: string | null;
+  suggested_at: string | null;
 };
 
 export type Posting = {
@@ -100,7 +103,10 @@ export type JobMatch = {
   fit_score: number | null;
   fit_summary: string | null;
   fit_detail: unknown;
-  status: "new" | "promoted" | "dismissed";
+  status: "held" | "new" | "promoted" | "dismissed";
+  triage_score: number | null;
+  released_at: string | null;
+  via: string | null;
   dismiss_reason: string | null;
   posting_id: string | null;
   found_at: string;
@@ -119,4 +125,26 @@ export type SearchProfileRow = {
   must_haves: string | null;
   deal_breakers: string | null;
   boosts: string | null;
+  /** New roles released into the review queue per day. */
+  daily_new_limit?: number;
+  /** Lowest fit score a role needs to be released. */
+  release_min_score?: number;
+};
+
+export type FeedRun = {
+  id: string;
+  trigger: "schedule" | "manual";
+  started_at: string;
+  finished_at: string | null;
+  companies_scanned: number;
+  found: number;
+  added: number;
+  duplicates: number;
+  too_old: number;
+  scored: number;
+  triaged: number;
+  released: number;
+  pruned: number;
+  sources: Record<string, number>;
+  errors: string[];
 };

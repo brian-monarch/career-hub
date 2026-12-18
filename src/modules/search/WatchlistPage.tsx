@@ -3,13 +3,15 @@ import { detectAts } from "@shared/jobs";
 import { Button } from "@/platform/ui/Button";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
 import type { Company } from "@/platform/data/types";
-import { useCompanies, useSaveCompany } from "./data";
+import { useCompanies, useSaveCompany, useSuggestCompanies } from "./data";
 
 const ATS_LABEL: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", other: "Not scannable" };
 
 export function WatchlistPage() {
   const { data: companies = [], isLoading } = useCompanies();
-  const watch = companies.filter((c) => c.watchlist);
+  const watch = companies.filter((c) => c.watchlist && c.origin !== "suggested");
+  const suggested = companies.filter((c) => c.watchlist && c.origin === "suggested");
+  const suggest = useSuggestCompanies();
   const [bulk, setBulk] = useState("");
   const save = useSaveCompany();
 
@@ -25,11 +27,15 @@ export function WatchlistPage() {
     setBulk("");
   }
 
-  const scannable = watch.filter((c) => c.ats && c.ats !== "other").length;
+  const scannable = [...watch, ...suggested].filter((c) => c.ats && c.ats !== "other").length;
 
   return (
     <>
-      <PageHeader eyebrow="Search" title="Watchlist" />
+      <PageHeader eyebrow="Search" title="Watchlist">
+        <Button variant="secondary" onClick={() => suggest.mutate()} disabled={suggest.isPending || watch.length === 0}>
+          {suggest.isPending ? "Finding companies… (1-3 min)" : "Find similar companies"}
+        </Button>
+      </PageHeader>
       <p className="-mt-4 mb-6 max-w-2xl text-sm text-stone-400">
         Companies you want to work for. Add each one's careers page and Discover scans it for product leadership roles.
         Greenhouse, Lever, Ashby and Workday boards can be scanned; anything else, paste the posting into Discover.
@@ -41,9 +47,28 @@ export function WatchlistPage() {
             <Empty title="No companies yet">Add a few on the right, one per line.</Empty>
           ) : (
             <>
-              <p className="eyebrow">{watch.length} companies · {scannable} scannable</p>
+              <p className="eyebrow">{watch.length + suggested.length} companies · {scannable} scanned daily</p>
               {watch.map((c) => <CompanyRow key={c.id} company={c} />)}
             </>
+          )}
+          {suggest.data && (
+            <p className="text-sm text-stone-400">
+              {suggest.data.added.length
+                ? `Added ${suggest.data.added.length} similar ${suggest.data.added.length === 1 ? "company" : "companies"}.`
+                : "No new companies this time."}
+              {suggest.data.unverified.length > 0 && ` Skipped ${suggest.data.unverified.length} whose job board couldn't be verified (${suggest.data.unverified.slice(0, 6).join(", ")}${suggest.data.unverified.length > 6 ? "…" : ""}).`}
+            </p>
+          )}
+          {suggest.error && <p className="text-sm text-terracotta-300">{(suggest.error as Error).message}</p>}
+          {suggested.length > 0 && (
+            <div className="space-y-3 pt-4">
+              <p className="eyebrow">Suggested · {suggested.length}</p>
+              <p className="-mt-1 text-xs text-stone-500">
+                Similar to your list on culture, reputation, location and role fit. Refreshed weekly; only companies with a job board we can scan are added.
+                Remove any that miss and they won&apos;t be suggested again.
+              </p>
+              {suggested.map((c) => <CompanyRow key={c.id} company={c} />)}
+            </div>
           )}
         </div>
         <Card className="h-fit">
@@ -84,6 +109,7 @@ function CompanyRow({ company }: { company: Company }) {
             {ATS_LABEL[company.ats]}
           </span>
         )}
+        {company.origin === "suggested" && <span className="rounded border border-brass-300/50 px-1.5 py-0.5 text-[11px] text-brass-300">Suggested</span>}
         {company.last_scanned_at && <span className="text-xs text-stone-500">scanned {new Date(company.last_scanned_at).toLocaleDateString()}</span>}
         <div className="ml-auto flex gap-1">
           {!editing && <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(true)}>Edit</Button>}
@@ -96,6 +122,7 @@ function CompanyRow({ company }: { company: Company }) {
           </Button>
         </div>
       </div>
+      {company.suggest_reason && <p className="mt-2 text-xs text-stone-400">{company.suggest_reason}</p>}
       {editing && (
         <div className="mt-3 flex flex-wrap gap-2">
           <input

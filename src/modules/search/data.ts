@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/platform/data/supabase";
 import { callApi } from "@/platform/data/api";
-import type { Company, JobMatch, Posting, SearchProfileRow, Stage } from "@/platform/data/types";
-import type { Fit, ScanResponse, ScoreResponse, SearchProfile } from "@shared/jobs";
+import type { Company, FeedRun, JobMatch, Posting, SearchProfileRow, Stage } from "@/platform/data/types";
+import type { Fit, ScoreResponse, SearchProfile } from "@shared/jobs";
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
   if (error) throw new Error(error.message);
@@ -30,6 +30,8 @@ export const EMPTY_PROFILE: SearchProfileRow = {
   must_haves: "",
   deal_breakers: "",
   boosts: "",
+  daily_new_limit: 5,
+  release_min_score: 6,
 };
 
 export function useProfile() {
@@ -90,21 +92,23 @@ export function useMatches() {
         await supabase
           .from("job_matches")
           .select("*")
-          .order("fit_score", { ascending: false, nullsFirst: true })
+          .neq("status", "held")
+          .order("fit_score", { ascending: false, nullsFirst: false })
           .order("found_at", { ascending: false })
-          .limit(300),
+          .limit(500),
       ),
   });
 }
 
+/** Recent passes and why, kept even after the role itself is cleaned up, so scoring learns his taste. */
 async function recentDismissals() {
   const { data } = await supabase
-    .from("job_matches")
+    .from("job_seen")
     .select("title, company_name, dismiss_reason")
-    .eq("status", "dismissed")
-    .order("found_at", { ascending: false })
+    .not("dismissed_at", "is", null)
+    .order("dismissed_at", { ascending: false })
     .limit(20);
-  return (data ?? []).map((d) => ({ title: d.title as string, company: d.company_name as string, reason: (d.dismiss_reason as string | null) ?? null }));
+  return (data ?? []).map((d) => ({ title: (d.title as string) ?? "", company: (d.company_name as string) ?? "", reason: (d.dismiss_reason as string | null) ?? null }));
 }
 
 async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "description">) {
@@ -130,57 +134,65 @@ async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "titl
   return f;
 }
 
-/** Runs fn over items with limited concurrency. */
-async function pool<T>(items: T[], limit: number, fn: (t: T) => Promise<unknown>) {
-  const queue = [...items];
-  await Promise.all(
-    Array.from({ length: Math.min(limit, queue.length) }, async () => {
-      while (queue.length) await fn(queue.shift()!).catch(() => null);
-    }),
-  );
+/* ───────────── Automated feed ───────────── */
+
+export type FeedRunResult = Pick<
+  FeedRun,
+  "companies_scanned" | "found" | "added" | "duplicates" | "too_old" | "scored" | "triaged" | "released" | "pruned" | "sources" | "errors"
+>;
+
+/** Roles found but not released yet: they compete for tomorrow's slots until they are 21 days old. */
+export function useHeld(enabled: boolean) {
+  return useQuery({
+    queryKey: ["job_matches", "held"],
+    enabled,
+    queryFn: async () =>
+      unwrap<JobMatch[]>(
+        await supabase
+          .from("job_matches")
+          .select("*")
+          .eq("status", "held")
+          .order("fit_score", { ascending: false, nullsFirst: false })
+          .order("triage_score", { ascending: false, nullsFirst: false })
+          .limit(200),
+      ),
+  });
 }
 
-export type ScanProgress = { phase: "scanning" | "scoring" | "done"; found: number; scored: number; errors: string[] };
+export type SuggestResult = { proposed: number; added: { name: string; reason: string }[]; unverified: string[] };
 
-export async function scanWatchlist(
-  companies: Company[],
-  profile: SearchProfile,
-  onProgress: (p: ScanProgress) => void,
-): Promise<ScanProgress> {
-  const targets = companies.filter((c) => c.watchlist && c.ats && c.ats !== "other" && c.ats_config);
-  const progress: ScanProgress = { phase: "scanning", found: 0, scored: 0, errors: [] };
-  onProgress({ ...progress });
-
-  const res = await callApi<ScanResponse>("/api/jobs-scan", {
-    companies: targets.map((c) => ({ id: c.id, name: c.name, ats: c.ats, ats_config: c.ats_config })),
+/** Asks for companies similar to the watchlist; only ones with a job board we can scan are added. */
+export function useSuggestCompanies() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => callApi<SuggestResult>("/api/company-suggest", {}),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["companies"] }),
   });
-  const uid = await userId();
-  const fresh: JobMatch[] = [];
-  for (const r of res.results) {
-    const company = targets.find((c) => c.id === r.company_id)!;
-    if (r.error) progress.errors.push(`${company.name}: ${r.error}`);
-    await supabase.from("companies").update({ last_scanned_at: new Date().toISOString() }).eq("id", company.id);
-    if (!r.jobs.length) continue;
-    const rows = r.jobs.map((j) => ({ ...j, user_id: uid, company_id: company.id, company_name: company.name, source: company.ats! }));
-    const { data, error } = await supabase
-      .from("job_matches")
-      .upsert(rows, { onConflict: "user_id,source,external_id", ignoreDuplicates: true })
-      .select();
-    if (error) progress.errors.push(`${company.name}: ${error.message}`);
-    fresh.push(...((data as JobMatch[] | null) ?? []));
-  }
-  progress.found = fresh.length;
-  progress.phase = "scoring";
-  onProgress({ ...progress });
+}
 
-  await pool(fresh, 3, async (m) => {
-    await scoreMatch(profile, m);
-    progress.scored++;
-    onProgress({ ...progress });
+/** Runs the same job as the daily schedule: clean up, scan the watchlist, add new roles, score them. */
+export function useRunFeed() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => callApi<FeedRunResult>("/api/job-feed", {}),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["job_matches"] });
+      qc.invalidateQueries({ queryKey: ["feed_runs"] });
+      qc.invalidateQueries({ queryKey: ["companies"] });
+    },
   });
-  progress.phase = "done";
-  onProgress({ ...progress });
-  return progress;
+}
+
+export function useFeedRuns() {
+  return useQuery({
+    queryKey: ["feed_runs"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("feed_runs").select("*").order("started_at", { ascending: false }).limit(5);
+      // Before the migration runs the table does not exist; show no history rather than an error.
+      return error ? [] : (data as FeedRun[]);
+    },
+    refetchInterval: 60_000,
+  });
 }
 
 /** Scores a pasted posting and adds it to the inbox. */
@@ -228,6 +240,15 @@ export function useDismissMatch() {
   return useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string | null }) =>
       unwrap(await supabase.from("job_matches").update({ status: "dismissed", dismiss_reason: reason }).eq("id", id)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["job_matches"] }),
+  });
+}
+
+/** Moves a held role into the review queue by hand (does not use a daily slot). */
+export function useReleaseMatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => unwrap(await supabase.from("job_matches").update({ status: "new" }).eq("id", id)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["job_matches"] }),
   });
 }
