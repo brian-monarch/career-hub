@@ -20,9 +20,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const go = () => fetch(url, { ...init, headers: { ...UA, ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(15000) });
   let res = await go();
-  if (res.status === 429) {
-    // Rate limited: honour Retry-After once (capped), then give up politely.
-    const wait = Math.min(Number(res.headers.get("retry-after")) || 3, 8) * 1000;
+  for (let retry = 1; res.status === 429 && retry <= 2; retry++) {
+    // Rate limited: honour Retry-After (capped), backing off, then give up politely.
+    const wait = Math.min(Number(res.headers.get("retry-after")) || 4 * retry, 10) * 1000;
     await sleep(wait);
     res = await go();
   }

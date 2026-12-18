@@ -47,6 +47,7 @@ export async function jsearch(p: SearchProfile, maxQueries: number): Promise<Sou
     }[];
   };
   const out: SourcedJob[] = [];
+  const failures: string[] = [];
   for (const [i, q] of queries.slice(0, maxQueries).entries()) {
     if (i) await sleep(1100); // free tier allows about one request a second
     const url = new URL("https://jsearch.p.rapidapi.com/search");
@@ -59,12 +60,21 @@ export async function jsearch(p: SearchProfile, maxQueries: number): Promise<Sou
       employment_types: "FULLTIME",
       ...(q.remote ? { work_from_home: "true" } : {}),
     }).toString();
-    const res = await fetch(url, {
-      headers: { "x-rapidapi-key": key, "x-rapidapi-host": "jsearch.p.rapidapi.com" },
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!res.ok) throw new Error(`JSearch returned ${res.status}${res.status === 429 ? " (monthly quota used up)" : ""}`);
-    const body = (await res.json()) as JS;
+    // JSearch can take 20-40s per search. One slow or failed search should not
+    // throw away the others, so failures are collected and the loop goes on.
+    let body: JS;
+    try {
+      const res = await fetch(url, {
+        headers: { "x-rapidapi-key": key, "x-rapidapi-host": "jsearch.p.rapidapi.com" },
+        signal: AbortSignal.timeout(50000),
+      });
+      if (!res.ok) throw new Error(`returned ${res.status}${res.status === 429 ? " (rate limit or monthly quota)" : ""}`);
+      body = (await res.json()) as JS;
+    } catch (err) {
+      const msg = (err as Error).name === "TimeoutError" ? "timed out after 50s" : (err as Error).message;
+      failures.push(`"${q.query}"${q.remote ? " (remote)" : ""} ${msg}`);
+      continue;
+    }
     for (const j of body.data ?? []) {
       if (!isProductLeadershipTitle(j.job_title)) continue;
       const yearly = j.job_salary_period === "YEAR";
@@ -82,6 +92,12 @@ export async function jsearch(p: SearchProfile, maxQueries: number): Promise<Sou
         comp_max: yearly ? (j.job_max_salary ?? null) : null,
       });
     }
+  }
+  if (failures.length) {
+    // Keep what the other searches found; report the failures in the run log.
+    const err = new Error(failures.join("; ")) as Error & { partial?: SourcedJob[] };
+    err.partial = out;
+    throw err;
   }
   return out;
 }
