@@ -7,6 +7,8 @@ import { adminClient, ownerUserId } from "../server/admin.js";
 import { json, requireUser } from "../server/http.js";
 import { scoreFit } from "../server/score.js";
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export const config = { maxDuration: 300 };
 
 /** Roles older than this (posted date, else date found) are skipped on the way in and deleted if not in the pipeline. */
@@ -108,8 +110,8 @@ async function runFeed(db: SupabaseClient, userId: string, trigger: "schedule" |
     if (!profile) stats.errors.push("Set target titles and locations in Preferences. Job-site search and scoring are skipped until then.");
 
     // 2-3. Scan and ingest (held back).
-    await scanWatchlist(db, userId, stats);
-    if (profile) await scanJobSites(db, userId, profile, stats);
+    // Boards and job-site APIs don't share limits, so scan them side by side.
+    await Promise.all([scanWatchlist(db, userId, stats), profile ? scanJobSites(db, userId, profile, stats) : null]);
 
     // 4-5. Triage, score, release.
     if (profile && !process.env.ANTHROPIC_API_KEY) stats.errors.push("Scoring skipped: ANTHROPIC_API_KEY is not set.");
@@ -140,11 +142,18 @@ async function scanWatchlist(db: SupabaseClient, userId: string, stats: RunStats
   if (error) throw new Error(error.message);
   const targets = (companies ?? []).filter((c) => c.ats_config) as { id: string; name: string; ats: AtsKind; ats_config: AtsConfig }[];
 
-  // A few boards at a time keeps Workday from rate limiting.
-  const queue = [...targets];
+  // Other boards run a few at a time. Workday rate-limits hard (all its tenants share
+  // one limit for our address), so Workday boards run one after another with a pause.
+  const queue = targets.filter((c) => c.ats !== "workday");
+  const workdayQueue = targets.filter((c) => c.ats === "workday");
+  const lanes: { q: typeof targets; gap: number }[] = [
+    ...Array.from({ length: Math.min(4, queue.length) }, () => ({ q: queue, gap: 0 })),
+    ...(workdayQueue.length ? [{ q: workdayQueue, gap: 4000 }] : []),
+  ];
   await Promise.all(
-    Array.from({ length: Math.min(4, queue.length) }, async () => {
-      for (let c = queue.shift(); c; c = queue.shift()) {
+    lanes.map(async ({ q, gap }) => {
+      for (let c = q.shift(), first = true; c; c = q.shift(), first = false) {
+        if (gap && !first) await sleep(gap);
         try {
           const { jobs } = await ADAPTERS[c.ats](c.ats_config);
           stats.companies_scanned++;
@@ -186,6 +195,12 @@ async function scanJobSites(db: SupabaseClient, userId: string, profile: SearchP
         await ingest(db, userId, jobs, stats);
       } catch (err) {
         stats.errors.push(`${name === "jsearch" ? "JSearch" : "Adzuna"}: ${(err as Error).message}`);
+        const partial = (err as { partial?: SourcedJob[] }).partial;
+        if (partial?.length) {
+          stats.found += partial.length;
+          stats.sources[name] = partial.length;
+          await ingest(db, userId, partial, stats).catch((e) => stats.errors.push(`${name}: ${(e as Error).message}`));
+        }
       }
     }),
   );
