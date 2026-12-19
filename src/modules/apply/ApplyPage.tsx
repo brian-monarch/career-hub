@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Fit } from "@shared/jobs";
 import { LIMITS, type CoverLetter, type TailoredResume, type TailorResponse } from "@shared/apply";
 import { Button } from "@/platform/ui/Button";
@@ -9,19 +9,7 @@ import { supabase } from "@/platform/data/supabase";
 import { callApi } from "@/platform/data/api";
 import type { Posting } from "@/platform/data/types";
 import { usePostings, useProfile } from "@/modules/search/data";
-
-type Doc = { id: string; posting_id: string | null; kind: "base_resume" | "resume" | "cover_letter"; title: string | null; content: string; detail: unknown; created_at: string };
-
-function useDocs() {
-  return useQuery({
-    queryKey: ["documents"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("documents").select("*").order("created_at", { ascending: false }).limit(200);
-      if (error) throw new Error(error.message);
-      return data as Doc[];
-    },
-  });
-}
+import { currentBase, useDocs, type Doc } from "@/modules/library/data";
 
 function download(name: string, text: string) {
   const a = document.createElement("a");
@@ -42,7 +30,7 @@ export function ApplyPage() {
   const postingId = params.get("posting") ?? "";
   const posting = postings.find((p) => p.id === postingId);
 
-  const base = docs.find((d) => d.kind === "base_resume");
+  const base = currentBase(docs);
   const [baseText, setBaseText] = useState("");
   const [editingBase, setEditingBase] = useState(false);
   const [instructions, setInstructions] = useState("");
@@ -50,7 +38,12 @@ export function ApplyPage() {
 
   const saveBase = useMutation({
     mutationFn: async () => {
-      const { error } = await supabase.from("documents").insert({ kind: "base_resume", title: "Base resume", content: baseText });
+      // The new text becomes the version tailoring uses; older versions stay in the Library.
+      const off = await supabase.from("documents").update({ is_current: false }).eq("kind", "base_resume").eq("is_current", true);
+      if (off.error) throw new Error(off.error.message);
+      const { error } = await supabase
+        .from("documents")
+        .insert({ kind: "base_resume", title: "Base resume", label: `Edited ${new Date().toLocaleDateString()}`, source: "edited", content: baseText, is_current: true });
       if (error) throw new Error(error.message);
     },
     onSuccess: () => {
@@ -65,7 +58,7 @@ export function ApplyPage() {
       const fit = posting.fit_detail as Fit | null;
       const res = await callApi<TailorResponse>("/api/tailor", {
         kind,
-        baseResume: base.content,
+        baseResume: base.content ?? "",
         headline: profile?.headline ?? null,
         instructions: instructions || null,
         posting: {
@@ -81,6 +74,8 @@ export function ApplyPage() {
         kind,
         title: `${kind === "resume" ? "Resume" : "Cover letter"} · ${posting.companies?.name ?? ""} · ${posting.title}`,
         content,
+        company_name: posting.companies?.name ?? null,
+        role_title: posting.title,
         detail: res.result,
         model: res.model,
       });
@@ -89,7 +84,8 @@ export function ApplyPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["documents"] }),
   });
 
-  const forPosting = docs.filter((d) => d.posting_id === postingId);
+  const forPosting = docs.filter((d) => d.posting_id === postingId && d.content);
+  const filesForPosting = docs.filter((d) => d.posting_id === postingId && d.storage_path).length;
 
   return (
     <>
@@ -143,12 +139,21 @@ export function ApplyPage() {
                 {saveBase.error && <p className="text-xs text-terracotta-300">{(saveBase.error as Error).message}</p>}
               </div>
             ) : (
-              <p className="mt-2 text-xs text-stone-500">Saved {new Date(base.created_at).toLocaleDateString()} · {base.content.split(/\s+/).length} words</p>
+              <p className="mt-2 text-xs text-stone-500">
+                {base.label ?? `Saved ${new Date(base.created_at).toLocaleDateString()}`} · {(base.content ?? "").split(/\s+/).length} words ·{" "}
+                <Link to="/library" className="text-brass-300 hover:underline">All versions</Link>
+              </p>
             )}
           </Card>
         </div>
 
         <div className="space-y-4">
+          {posting && filesForPosting > 0 && (
+            <p className="text-sm text-stone-400">
+              {filesForPosting} saved file{filesForPosting > 1 ? "s" : ""} for this role in the{" "}
+              <Link to={`/library?posting=${posting.id}`} className="text-brass-300 hover:underline">Library</Link>.
+            </p>
+          )}
           {!posting ? (
             <Empty title="Pick a role">Choose a role from your pipeline. Tailored resumes and letters are saved under each role.</Empty>
           ) : forPosting.length === 0 ? (
@@ -179,14 +184,14 @@ function DocCard({ doc, posting }: { doc: Doc; posting: Posting }) {
           variant="secondary"
           className="px-3 py-1.5 text-xs"
           onClick={async () => {
-            await navigator.clipboard.writeText(doc.content);
+            await navigator.clipboard.writeText(doc.content ?? "");
             setCopied(true);
             setTimeout(() => setCopied(false), 1500);
           }}
         >
           {copied ? "Copied" : "Copy"}
         </Button>
-        <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => download(`${slug}.md`, doc.content)}>Download</Button>
+        <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => download(`${slug}.md`, doc.content ?? "")}>Download</Button>
       </div>
       {open && (
         <div className="mt-4 space-y-4">
@@ -213,7 +218,7 @@ function DocCard({ doc, posting }: { doc: Doc; posting: Posting }) {
             </div>
           ) : null}
           <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md border border-stone-700 bg-navy-950 p-4 font-sans text-sm leading-relaxed text-stone-200">
-            {doc.content}
+            {doc.content ?? ""}
           </pre>
         </div>
       )}

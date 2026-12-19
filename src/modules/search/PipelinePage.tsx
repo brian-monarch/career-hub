@@ -167,6 +167,7 @@ function PostingDrawer({ posting: p, onClose }: { posting: Posting; onClose: () 
 
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <Link to={`/apply?posting=${p.id}`} className="text-sm text-brass-300 hover:underline">Tailor resume / cover letter →</Link>
+          <Link to={`/library?posting=${p.id}`} className="text-sm text-brass-300 hover:underline">Resumes and letters sent →</Link>
           {p.url && (
             <a href={p.url} target="_blank" rel="noreferrer" className="text-sm text-stone-400 hover:text-stone-200">
               Open posting ↗

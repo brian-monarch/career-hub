@@ -11,6 +11,7 @@ src/
   platform/        shared by every module: auth, Supabase client and queries, design system
   modules/
     apply/         tailored resumes and cover letters per role
+    library/       every base resume version and the resumes / letters used for each role, with the files sent
     search/        discover (scan + paste + fit score), pipeline Kanban, watchlist, preferences
     coach/         mock interview, rubric feedback, progress
     stories/       hero-story bank in STAR form
@@ -36,6 +37,10 @@ Each job to be done is its own module sharing one login, one database and one de
 3. `api/coach.ts` sends the answer, the rubric, the chosen story and the posting to Claude and gets back typed JSON: six 1-5 scores with evidence, the missing proof point, every "we" that should be "I", a tighter rewrite, and one follow-up probe.
 4. "Answer the follow-up" turns the probe into the next question, with earlier answers as context.
 5. Every take and its feedback are saved; Progress shows the rubric trend and which stories are interview-ready (three answers at 4.0+).
+
+## How the library works
+
+`/library` keeps every base resume version and every tailored resume and cover letter, grouped by role. Each entry can hold text (what tailoring reads) and the files actually sent (.docx, .pdf); the formats of one document share a `group_id`. Files live in the private Storage bucket `documents` under `<user id>/`, and Storage policies let each account read and write only its own folder, so nothing is public and nothing is in this repo. One base resume is marked current (`is_current`); tailoring starts from it. Mark a tailored version as sent to remember what went out. Deleting a pipeline role keeps its documents (company and role are stored on each document).
 
 ## How the job feed works
 
