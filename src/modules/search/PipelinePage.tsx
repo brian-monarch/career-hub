@@ -7,6 +7,7 @@ import { Label, PageHeader } from "@/platform/ui/primitives";
 import { ARCHIVE_STAGES, STAGES, type Posting, type Stage } from "@/platform/data/types";
 import { useAddPosting, useMovePosting, usePostings, useUpdatePosting } from "./data";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
+import { EmailUpdatesPanel, PostingEmailHistory } from "./EmailUpdates";
 
 const STAGE_LABEL: Record<Stage, string> = {
   identified: "Identified",
@@ -48,6 +49,7 @@ export function PipelinePage() {
         <Button variant="secondary" onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "Add a role"}</Button>
       </PageHeader>
       {adding && <AddForm onDone={() => setAdding(false)} />}
+      <EmailUpdatesPanel />
       {error && <p className="mb-4 text-sm text-terracotta-300">{(error as Error).message}</p>}
 
       {!isLoading && (
@@ -200,6 +202,8 @@ function PostingDrawer({ posting: p, onClose }: { posting: Posting; onClose: () 
           <Label htmlFor="notes">Notes</Label>
           <textarea id="notes" className="field text-sm" rows={5} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (p.notes ?? "") && update.mutate({ id: p.id, notes })} />
         </div>
+
+        <PostingEmailHistory postingId={p.id} />
 
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <Link to={`/apply?posting=${p.id}`} className="text-sm text-brass-300 hover:underline">Tailor resume / cover letter →</Link>
