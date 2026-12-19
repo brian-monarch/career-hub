@@ -98,7 +98,7 @@ npx vercel dev               # runs the app and /api together
 - Secrets (Claude key, Supabase service key, cron and ingest secrets) live only in Vercel env vars; the browser gets only the publishable Supabase key.
 - `vercel.json` sends a strict Content-Security-Policy (own origin plus Supabase only), blocks framing, and limits the microphone to this site.
 - Job links from outside sources are kept only if they are http(s); Workday hosts must be `*.myworkdayjobs.com`.
-- Database helper functions are callable by the server only (`20261219000000_lock_down_functions.sql`).
+- Database helper functions are callable by the server only (`20261219020000_lock_down_functions.sql`).
 
 ## Build your own
 Fork this repo, create your own Supabase project and Vercel project, and follow Setup with your own keys and your email in `ALLOWED_EMAILS`. Nothing personal is in the code: your preferences, watchlist, resume and stories go in through the app.
