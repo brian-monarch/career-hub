@@ -3,6 +3,7 @@ import { CoachPage } from "@/modules/coach/CoachPage";
 import { ProgressPage } from "@/modules/coach/ProgressPage";
 import { StoriesPage } from "@/modules/stories/StoriesPage";
 import { ApplyPage } from "@/modules/apply/ApplyPage";
+import { LibraryPage } from "@/modules/library/LibraryPage";
 import { HomePage } from "@/modules/search/HomePage";
 import { DiscoverPage } from "@/modules/search/DiscoverPage";
 import { PipelinePage } from "@/modules/search/PipelinePage";
@@ -31,6 +32,7 @@ export const modules: HubModule[] = [
   { path: "/watchlist", label: "Watchlist", group: "Search", status: "live", element: <WatchlistPage /> },
   { path: "/preferences", label: "Preferences", group: "Search", status: "live", element: <PreferencesPage /> },
   { path: "/apply", label: "Tailor resume", group: "Apply", status: "live", element: <ApplyPage /> },
+  { path: "/library", label: "Library", group: "Apply", status: "live", element: <LibraryPage /> },
   { path: "/coach", label: "Mock interview", group: "Prepare", status: "live", element: <CoachPage /> },
   { path: "/stories", label: "Story bank", group: "Prepare", status: "live", element: <StoriesPage /> },
   { path: "/progress", label: "Progress", group: "Prepare", status: "live", element: <ProgressPage /> },
