@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { RUBRIC, type CoachFeedback } from "@shared/coach";
+import { RUBRIC } from "@shared/coach-constants";
+import type { CoachFeedback } from "@shared/coach";
 import { Card, Empty, PageHeader, ScorePill } from "@/platform/ui/primitives";
 import { useStories, useTakes } from "@/platform/data/queries";
 import type { FeedbackRow, TakeWithFeedback } from "@/platform/data/types";

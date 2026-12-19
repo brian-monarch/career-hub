@@ -97,7 +97,10 @@ export type JobMatch = {
   url: string | null;
   location: string | null;
   posted_at: string | null;
-  description: string | null;
+  /** Not loaded in lists (it can be 60,000 characters); see description_len and loadDescription. */
+  description?: string | null;
+  /** Length of the description, from a generated column. */
+  description_len?: number;
   comp_min: number | null;
   comp_max: number | null;
   fit_score: number | null;

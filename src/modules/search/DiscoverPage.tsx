@@ -1,13 +1,16 @@
-import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/platform/data/supabase";
 import type { Fit } from "@shared/jobs";
+import { safeUrl } from "@shared/jobs-util";
 import { Button } from "@/platform/ui/Button";
+import { PageLoading } from "@/platform/ui/ErrorBoundary";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
 import type { FeedRun, JobMatch } from "@/platform/data/types";
 import {
   addPastedPosting,
+  descriptionLength,
   profileComplete,
   profileForApi,
   useCompanies,
@@ -109,12 +112,12 @@ export function DiscoverPage() {
     });
   }, [base, view, minScore, query, sort]);
 
-  if (loadingProfile) return null;
+  if (loadingProfile) return <PageLoading />;
 
   return (
     <>
       <PageHeader eyebrow="Search" title="Discover">
-        <RunNowButton disabled={!ready || !scannable} />
+        <RunNowButton disabled={!ready} />
       </PageHeader>
 
       {!ready && (
@@ -309,7 +312,14 @@ function sourceSummary(run: FeedRun) {
 }
 
 function MatchRow({ match: m }: { match: JobMatch }) {
-  const [open, setOpen] = useState(false);
+  // Home links to a role with ?match=<id>: open that row and bring it into view.
+  const [params] = useSearchParams();
+  const linked = params.get("match") === m.id;
+  const rowRef = useRef<HTMLTableRowElement>(null);
+  const [open, setOpen] = useState(linked);
+  useEffect(() => {
+    if (linked) rowRef.current?.scrollIntoView({ block: "center" });
+  }, [linked]);
   const [dismissing, setDismissing] = useState(false);
   const promote = usePromoteMatch();
   const dismiss = useDismissMatch();
@@ -321,12 +331,14 @@ function MatchRow({ match: m }: { match: JobMatch }) {
   const comp = formatComp(m.comp_min, m.comp_max);
   const age = ageDays(m);
   const clearsIn = MAX_AGE_DAYS - age;
-  const scorable = (m.description?.length ?? 0) >= 40;
+  const scorable = descriptionLength(m) >= 40;
+  const href = safeUrl(m.url);
   const error = promote.error || rescore.error || dismiss.error;
 
   return (
     <Fragment>
       <tr
+        ref={rowRef}
         className={`cursor-pointer border-b border-stone-700/60 transition-colors duration-150 hover:bg-navy-800/50 ${open ? "bg-navy-800/40" : ""} ${
           m.status === "dismissed" ? "opacity-60" : ""
         }`}
@@ -342,7 +354,17 @@ function MatchRow({ match: m }: { match: JobMatch }) {
           )}
         </td>
         <td className="max-w-md px-3 py-3 align-top">
-          <p className="font-medium text-stone-100">{m.title}</p>
+          <button
+            type="button"
+            className="cursor-pointer text-left font-medium text-stone-100 hover:underline"
+            aria-expanded={open}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen((v) => !v);
+            }}
+          >
+            {m.title}
+          </button>
           <p className="text-xs text-stone-400 sm:hidden">{m.company_name}</p>
           {m.fit_summary ? (
             <p className={`mt-1 text-xs text-stone-400 ${open ? "" : "line-clamp-1"}`}>{m.fit_summary}</p>
@@ -432,8 +454,8 @@ function MatchRow({ match: m }: { match: JobMatch }) {
                     {rescore.isPending ? "Scoring…" : m.fit_score == null ? "Score now" : "Rescore"}
                   </Button>
                 )}
-                {m.url && (
-                  <a href={m.url} target="_blank" rel="noreferrer" className="ml-auto text-stone-400 hover:text-stone-200">
+                {href && (
+                  <a href={href} target="_blank" rel="noreferrer" className="ml-auto text-stone-400 hover:text-stone-200">
                     Open posting ↗
                   </a>
                 )}

@@ -75,20 +75,8 @@ export type Fit = z.infer<typeof FitSchema>;
 
 export type ScoreResponse = { fit: Fit; model: string; usage: { input_tokens: number; output_tokens: number } };
 
-/** Posting found by a watchlist scan, before scoring. */
-export type ScannedJob = {
-  external_id: string;
-  title: string;
-  url: string | null;
-  location: string | null;
-  posted_at: string | null;
-  description: string | null;
-  comp_min: number | null;
-  comp_max: number | null;
-};
-
-export type AtsKind = "greenhouse" | "lever" | "ashby" | "workday";
-export type AtsConfig = { slug?: string; host?: string; tenant?: string; site?: string };
+import type { ScannedJob } from "./jobs-util.js";
+export * from "./jobs-util.js";
 
 export const ScanRequestSchema = z.object({
   companies: z
@@ -105,42 +93,3 @@ export const ScanRequestSchema = z.object({
 });
 export type ScanRequest = z.infer<typeof ScanRequestSchema>;
 export type ScanResponse = { results: { company_id: string; jobs: ScannedJob[]; scanned: number; error?: string }[] };
-
-/** Reads a public careers URL and works out which job board it is. */
-export function detectAts(rawUrl: string): { ats: AtsKind; ats_config: AtsConfig } | null {
-  let u: URL;
-  try {
-    u = new URL(rawUrl.trim());
-  } catch {
-    return null;
-  }
-  const host = u.hostname.toLowerCase();
-  const seg = u.pathname.split("/").filter(Boolean);
-  if (host.endsWith("greenhouse.io")) {
-    const slug = u.searchParams.get("for") ?? (host.startsWith("boards-api") ? seg[2] : seg[0]);
-    return slug ? { ats: "greenhouse", ats_config: { slug } } : null;
-  }
-  if (host === "jobs.lever.co" || host === "api.lever.co") {
-    const slug = host === "api.lever.co" ? seg[2] : seg[0];
-    return slug ? { ats: "lever", ats_config: { slug } } : null;
-  }
-  if (host === "jobs.ashbyhq.com") return seg[0] ? { ats: "ashby", ats_config: { slug: seg[0] } } : null;
-  if (host.endsWith("myworkdayjobs.com")) {
-    const tenant = host.split(".")[0];
-    // https://{tenant}.wd5.myworkdayjobs.com/en-US/{site}/... or /{site}
-    const parts = seg[0] && /^[a-z]{2}-[A-Z]{2}$/.test(seg[0]) ? seg.slice(1) : seg;
-    const site = parts[0] === "wday" ? parts[3] : parts[0];
-    return site ? { ats: "workday", ats_config: { host, tenant, site } } : null;
-  }
-  return null;
-}
-
-/** Default title filter for scans: product leadership roles. */
-export const DEFAULT_TITLE_KEYWORDS = ["product"];
-const SENIORITY = /\b(director|head of|vice president|vp|group product manager|gpm|senior director|sr\.? director|principal)\b/i;
-const EXCLUDE = /\b(product marketing|product design|designer|engineer|engineering manager|counsel|sales|intern)\b/i;
-
-export function isProductLeadershipTitle(title: string, keywords = DEFAULT_TITLE_KEYWORDS): boolean {
-  const t = title.toLowerCase();
-  return keywords.some((k) => t.includes(k.toLowerCase())) && SENIORITY.test(title) && !EXCLUDE.test(title);
-}

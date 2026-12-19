@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/platform/ui/Button";
 import { Card, Label, PageHeader } from "@/platform/ui/primitives";
 import type { SearchProfileRow } from "@/platform/data/types";
-import { LIMITS } from "@shared/apply";
+import { LIMITS } from "@shared/apply-limits";
 import { EMPTY_PROFILE, useProfile, useSaveProfile } from "./data";
 
 const LIST_FIELDS: { key: "target_titles" | "target_levels" | "domains" | "locations"; label: string; placeholder: string }[] = [

@@ -1,0 +1,58 @@
+// Run with: npm test (Node's built-in test runner; Node 22 strips the types).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { detectAts, employerMatches, isProductLeadershipTitle, isWorkdayHost, safeUrl } from "../shared/jobs-util.ts";
+
+test("employerMatches: same company under a legal or longer name", () => {
+  assert.ok(employerMatches("Best Buy Co., Inc.", "Best Buy"));
+  assert.ok(employerMatches("Delta Air Lines, Inc.", "Delta Air Lines"));
+  assert.ok(employerMatches("Lowe's Companies, Inc.", "Lowe's"));
+  assert.ok(employerMatches("Cargill", "Cargill"));
+  assert.ok(employerMatches("Google LLC", "Google"));
+  assert.ok(employerMatches("TaylorMade Golf Company", "TaylorMade"));
+});
+
+test("employerMatches: different companies don't match", () => {
+  assert.equal(employerMatches("Best Western", "Best Buy"), false);
+  assert.equal(employerMatches("Delta Dental", "Delta Air Lines"), false);
+  assert.equal(employerMatches("Shopify Plus Agency Partners", "Shop"), false);
+  assert.equal(employerMatches(null, "Google"), false);
+  assert.equal(employerMatches("", "Google"), false);
+});
+
+test("safeUrl keeps only http(s) links", () => {
+  assert.equal(safeUrl("https://jobs.lever.co/acme/1"), "https://jobs.lever.co/acme/1");
+  assert.equal(safeUrl("javascript:alert(1)"), null);
+  assert.equal(safeUrl("data:text/html,hi"), null);
+  assert.equal(safeUrl("not a url"), null);
+  assert.equal(safeUrl(null), null);
+});
+
+test("isWorkdayHost accepts only Workday tenants", () => {
+  assert.ok(isWorkdayHost("nike.wd1.myworkdayjobs.com"));
+  assert.ok(isWorkdayHost("acushnetgolf.wd12.myworkdayjobs.com"));
+  assert.equal(isWorkdayHost("example.com"), false);
+  assert.equal(isWorkdayHost("169.254.169.254"), false);
+  assert.equal(isWorkdayHost("evil.com/.myworkdayjobs.com"), false);
+  assert.equal(isWorkdayHost(undefined), false);
+});
+
+test("detectAts reads the boards we scan", () => {
+  assert.deepEqual(detectAts("https://boards.greenhouse.io/instacart"), { ats: "greenhouse", ats_config: { slug: "instacart" } });
+  assert.deepEqual(detectAts("https://jobs.lever.co/johnnie-o"), { ats: "lever", ats_config: { slug: "johnnie-o" } });
+  assert.deepEqual(detectAts("https://jobs.ashbyhq.com/amplitude"), { ats: "ashby", ats_config: { slug: "amplitude" } });
+  assert.deepEqual(detectAts("https://nike.wd1.myworkdayjobs.com/en-US/nke"), {
+    ats: "workday",
+    ats_config: { host: "nike.wd1.myworkdayjobs.com", tenant: "nike", site: "nke" },
+  });
+  assert.equal(detectAts("https://jobs.bestbuy.com"), null);
+});
+
+test("isProductLeadershipTitle keeps senior product roles only", () => {
+  assert.ok(isProductLeadershipTitle("Director of Product Management"));
+  assert.ok(isProductLeadershipTitle("Sr. Director, Product Management (AI)"));
+  assert.ok(isProductLeadershipTitle("Group Product Manager, BI and Data Science"));
+  assert.equal(isProductLeadershipTitle("Product Manager"), false);
+  assert.equal(isProductLeadershipTitle("Director, Product Marketing"), false);
+  assert.equal(isProductLeadershipTitle("Director of Engineering"), false);
+});

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { RUBRIC, type CoachResponse } from "@shared/coach";
+import { RUBRIC } from "@shared/coach-constants";
+import type { CoachResponse } from "@shared/coach";
 import { Button } from "@/platform/ui/Button";
 import { Card, ScorePill } from "@/platform/ui/primitives";
 

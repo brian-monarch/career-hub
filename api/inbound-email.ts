@@ -3,11 +3,29 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { createClient } from "@supabase/supabase-js";
 import PostalMime from "postal-mime";
 import { z } from "zod";
-import { json } from "../server/http.js";
+import { allowedEmails, json, secretMatches } from "../server/http.js";
+import { safeUrl } from "../shared/jobs.js";
 
 export const config = { maxDuration: 120 };
 
-const MODEL = "claude-opus-5-5";
+// Pulling job titles out of an alert email is simple extraction: the small model is plenty.
+const MODEL = "claude-haiku-5-5";
+
+/**
+ * Senders whose mail is read. Anyone who learns the ingest address could otherwise add roles to the queue
+ * and spend Claude credits. Defaults: LinkedIn job alerts, Google (Gmail's forwarding confirmation) and the
+ * owner's own addresses. INGEST_ALLOWED_SENDERS adds more: full addresses or @domains, comma-separated.
+ */
+function senderAllowed(addresses: (string | null | undefined)[]): boolean {
+  const extra = (process.env.INGEST_ALLOWED_SENDERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const allow = [...allowedEmails(), "@linkedin.com", "@google.com", ...extra];
+  return addresses.some((raw) => {
+    const a = (raw ?? "").trim().toLowerCase();
+    if (!a.includes("@")) return false;
+    const domain = a.slice(a.lastIndexOf("@") + 1);
+    return allow.some((rule) => (rule.startsWith("@") ? domain === rule.slice(1) || domain.endsWith(`.${rule.slice(1)}`) : a === rule));
+  });
+}
 
 const AlertSchema = z.object({
   jobs: z.array(
@@ -29,7 +47,7 @@ const AlertSchema = z.object({
  */
 export async function POST(request: Request): Promise<Response> {
   const secret = process.env.INGEST_SECRET;
-  if (!secret || request.headers.get("x-ingest-secret") !== secret) return json(401, { error: "Bad ingest secret." });
+  if (!secretMatches(request.headers.get("x-ingest-secret"), secret)) return json(401, { error: "Bad ingest secret." });
 
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -46,11 +64,16 @@ export async function POST(request: Request): Promise<Response> {
   const body = (email.text || email.html?.replace(/<[^>]+>/g, " ") || "").replace(/\s+\n/g, "\n").slice(0, 80000);
   const log = { user_id: user.id, sender: email.from?.address ?? request.headers.get("x-mail-from"), subject: email.subject ?? null };
 
+  // A forwarded alert keeps LinkedIn in From; the envelope sender is the forwarding Gmail address.
+  if (!senderAllowed([email.from?.address, request.headers.get("x-mail-from")])) {
+    await db.from("inbound_emails").insert({ ...log, error: "Ignored: sender is not on the allowed list (see INGEST_ALLOWED_SENDERS)." });
+    // 200 so the mail worker doesn't retry.
+    return json(200, { ignored: true });
+  }
+
   try {
     const res = await new Anthropic().beta.messages.parse({
       model: MODEL,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
       max_tokens: 16000,
       output_config: { effort: "low", format: betaZodOutputFormat(AlertSchema) },
       system:
@@ -63,7 +86,7 @@ export async function POST(request: Request): Promise<Response> {
       source: "email_alert",
       external_id: j.job_id ?? j.url ?? `${j.company}|${j.title}`.toLowerCase(),
       title: j.title,
-      url: j.url,
+      url: safeUrl(j.url),
       location: j.location,
       description: j.snippet,
     }));

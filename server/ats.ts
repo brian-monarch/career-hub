@@ -1,4 +1,4 @@
-import { isProductLeadershipTitle, type AtsConfig, type AtsKind, type ScannedJob } from "../shared/jobs.js";
+import { isProductLeadershipTitle, isWorkdayHost, safeUrl, type AtsConfig, type AtsKind, type ScannedJob } from "../shared/jobs.js";
 
 const UA = { "user-agent": "CareerHub/1.0 (personal job tracker)", accept: "application/json" };
 const MAX_DETAILS = 12;
@@ -32,13 +32,13 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 async function greenhouse(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; jobs: ScannedJob[] }> {
   type GH = { jobs: { id: number; title: string; absolute_url: string; location?: { name: string }; updated_at?: string; first_published?: string; content?: string }[] };
-  const data = await getJson<GH>(`https://boards-api.greenhouse.io/v1/boards/${cfg.slug}/jobs?content=true`);
+  const data = await getJson<GH>(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(cfg.slug ?? "")}/jobs?content=true`);
   const jobs = data.jobs
     .filter((j) => isProductLeadershipTitle(j.title, kw))
     .map((j) => ({
       external_id: String(j.id),
       title: j.title,
-      url: j.absolute_url,
+      url: safeUrl(j.absolute_url),
       location: j.location?.name ?? null,
       posted_at: j.first_published ?? j.updated_at ?? null,
       description: htmlToText(j.content),
@@ -60,13 +60,13 @@ async function lever(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
     additionalPlain?: string;
     salaryRange?: { min?: number; max?: number };
   }[];
-  const data = await getJson<LV>(`https://api.lever.co/v0/postings/${cfg.slug}?mode=json`);
+  const data = await getJson<LV>(`https://api.lever.co/v0/postings/${encodeURIComponent(cfg.slug ?? "")}?mode=json`);
   const jobs = data
     .filter((j) => isProductLeadershipTitle(j.text, kw))
     .map((j) => ({
       external_id: j.id,
       title: j.text,
-      url: j.hostedUrl,
+      url: safeUrl(j.hostedUrl),
       location: j.categories?.allLocations?.join("; ") ?? j.categories?.location ?? null,
       posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null,
       description: [j.descriptionPlain, ...(j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content)}`), j.additionalPlain]
@@ -91,7 +91,7 @@ async function ashby(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
       compensation?: { summaryComponents?: { compensationType: string; minValue?: number; maxValue?: number }[] };
     }[];
   };
-  const data = await getJson<AB>(`https://api.ashbyhq.com/posting-api/job-board/${cfg.slug}?includeCompensation=true`);
+  const data = await getJson<AB>(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(cfg.slug ?? "")}?includeCompensation=true`);
   const jobs = data.jobs
     .filter((j) => isProductLeadershipTitle(j.title, kw))
     .map((j) => {
@@ -99,7 +99,7 @@ async function ashby(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
       return {
         external_id: j.id,
         title: j.title,
-        url: j.jobUrl,
+        url: safeUrl(j.jobUrl),
         location: [j.location, j.isRemote ? "Remote" : null].filter(Boolean).join(" · ") || null,
         posted_at: j.publishedAt ?? null,
         description: j.descriptionPlain ?? null,
@@ -112,6 +112,7 @@ async function ashby(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
 
 async function workday(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; jobs: ScannedJob[] }> {
   if (!cfg.host || !cfg.tenant || !cfg.site) throw new Error("Workday needs host, tenant and site");
+  if (!isWorkdayHost(cfg.host)) throw new Error(`${cfg.host} is not a Workday board (expected *.myworkdayjobs.com)`);
   const base = `https://${cfg.host}/wday/cxs/${cfg.tenant}/${cfg.site}`;
   type WDList = { total: number; jobPostings: { title: string; externalPath: string; locationsText?: string; postedOn?: string; bulletFields?: string[] }[] };
   const found: WDList["jobPostings"] = [];
@@ -138,7 +139,7 @@ async function workday(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number
     jobs.push({
         external_id: info?.jobReqId ?? p.bulletFields?.[0] ?? p.externalPath,
         title: p.title,
-        url: info?.externalUrl ?? `https://${cfg.host}/${cfg.site}${p.externalPath}`,
+        url: safeUrl(info?.externalUrl) ?? `https://${cfg.host}/${cfg.site}${p.externalPath}`,
         location: info?.location ?? p.locationsText ?? null,
         posted_at: info?.startDate ?? null,
         description: htmlToText(info?.jobDescription),

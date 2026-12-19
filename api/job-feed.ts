@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SearchProfileSchema, type AtsConfig, type AtsKind, type SearchProfile } from "../shared/jobs.js";
 import { ADAPTERS } from "../server/ats.js";
-import { adzuna, jsearch, type SourcedJob } from "../server/aggregators.js";
+import { adzuna, jsearch, jsearchCompanies, type SourcedJob } from "../server/aggregators.js";
 import { triage } from "../server/triage.js";
 import { adminClient, ownerUserId } from "../server/admin.js";
-import { json, requireUser } from "../server/http.js";
+import { json, requireUser, secretMatches } from "../server/http.js";
 import { scoreFit } from "../server/score.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -19,6 +19,11 @@ const MAX_SCORES_PER_RUN = 12;
 const MIN_TRIAGE_FOR_SCORE = 5;
 /** Cap on JSearch requests per run (free tier: 200 a month). */
 const JSEARCH_QUERIES = Number(process.env.JSEARCH_QUERIES_PER_RUN ?? 3);
+/**
+ * Watchlist companies without a readable job board are searched by name on JSearch, this many a run,
+ * oldest-searched first. 3 title searches + 2 company searches a day is about 150 of the 200 free monthly requests.
+ */
+const JSEARCH_COMPANY_QUERIES = Number(process.env.JSEARCH_COMPANY_QUERIES_PER_RUN ?? 2);
 const SCORE_CONCURRENCY = 4;
 /** Stop starting new scores after this long, so the run finishes inside maxDuration. */
 const SCORE_DEADLINE_MS = 230_000;
@@ -47,7 +52,7 @@ type RunStats = {
  */
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return json(401, { error: "Bad cron secret." });
+  if (!secretMatches(request.headers.get("authorization"), secret && `Bearer ${secret}`)) return json(401, { error: "Bad cron secret." });
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
   try {
@@ -182,7 +187,8 @@ async function ingest(db: SupabaseClient, userId: string, rows: object[], stats:
 /** Job-site APIs (each runs only when its key is set). */
 async function scanJobSites(db: SupabaseClient, userId: string, profile: SearchProfile, stats: RunStats) {
   const sources: [string, () => Promise<SourcedJob[]>][] = [
-    ["jsearch", () => jsearch(profile, JSEARCH_QUERIES)],
+    // Company searches share JSearch's one-request-a-second limit, so they run after the title searches.
+    ["jsearch", () => inSequence([() => jsearch(profile, JSEARCH_QUERIES), () => searchUnboardedCompanies(db, userId, profile)])],
     ["adzuna", () => adzuna(profile)],
   ];
   await Promise.all(
@@ -204,6 +210,49 @@ async function scanJobSites(db: SupabaseClient, userId: string, profile: SearchP
       }
     }),
   );
+}
+
+/** Runs searches one after another; a failure in one keeps the others' results (as `partial`). */
+async function inSequence(steps: (() => Promise<SourcedJob[]>)[]): Promise<SourcedJob[]> {
+  const out: SourcedJob[] = [];
+  const failures: string[] = [];
+  for (const step of steps) {
+    try {
+      out.push(...(await step()));
+    } catch (err) {
+      failures.push((err as Error).message);
+      out.push(...((err as { partial?: SourcedJob[] }).partial ?? []));
+    }
+  }
+  if (failures.length) throw Object.assign(new Error(failures.join("; ")), { partial: out });
+  return out;
+}
+
+/** Watchlist companies with no readable job board, searched by name on the job sites (see jsearchCompanies). */
+async function searchUnboardedCompanies(db: SupabaseClient, userId: string, profile: SearchProfile): Promise<SourcedJob[]> {
+  if (!process.env.JSEARCH_API_KEY || JSEARCH_COMPANY_QUERIES <= 0) return [];
+  const { data, error } = await db
+    .from("companies")
+    .select("id, name")
+    .eq("user_id", userId)
+    .eq("watchlist", true)
+    .or("ats.is.null,ats.eq.other")
+    .order("last_scanned_at", { ascending: true, nullsFirst: true })
+    .limit(JSEARCH_COMPANY_QUERIES);
+  if (error) throw new Error(error.message);
+  const companies = data ?? [];
+  if (!companies.length) return [];
+  const stamp = () =>
+    db.from("companies").update({ last_scanned_at: new Date().toISOString() }).in("id", companies.map((c) => c.id));
+  try {
+    const jobs = await jsearchCompanies(profile, companies);
+    await stamp();
+    return jobs;
+  } catch (err) {
+    // Move on to the next companies tomorrow even if one search timed out.
+    await stamp();
+    throw err;
+  }
 }
 
 async function recentDismissals(db: SupabaseClient, userId: string) {
