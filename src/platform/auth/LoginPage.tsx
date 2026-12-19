@@ -42,8 +42,8 @@ export function LoginPage() {
   return (
     <div className="min-h-screen grid place-items-center px-4">
       <div className="card-raised w-full max-w-sm p-8 animate-fade">
-        <p className="eyebrow">Career Hub</p>
-        <h1 className="mt-2 text-xl font-semibold text-stone-100">Sign in</h1>
+        <img src="/brand/horizontal-dark.svg" alt="Monarch Career Hub" className="h-11 w-auto" />
+        <h1 className="mt-6 text-xl font-semibold text-stone-100">Sign in</h1>
         {status === "sent" ? (
           <p className="mt-4 text-sm text-stone-400">
             Check <span className="text-stone-200">{email}</span> for a sign-in
@@ -103,8 +103,8 @@ export function SetupNeeded() {
   return (
     <div className="min-h-screen grid place-items-center px-4">
       <div className="card-raised w-full max-w-md p-8">
-        <p className="eyebrow">Career Hub</p>
-        <h1 className="mt-2 text-xl font-semibold text-stone-100">
+        <img src="/brand/horizontal-dark.svg" alt="Monarch Career Hub" className="h-11 w-auto" />
+        <h1 className="mt-6 text-xl font-semibold text-stone-100">
           Almost there
         </h1>
         <p className="mt-3 text-sm text-stone-400">

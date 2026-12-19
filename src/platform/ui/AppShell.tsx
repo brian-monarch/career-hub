@@ -9,9 +9,8 @@ export function AppShell() {
   return (
     <div className="min-h-screen md:grid md:grid-cols-[220px_1fr]">
       <aside className="border-b border-stone-700 bg-navy-900/60 md:min-h-screen md:border-b-0 md:border-r">
-        <div className="flex items-center gap-2 px-5 py-5">
-          <img src="/favicon.svg" alt="" className="h-7 w-7" />
-          <span className="font-semibold tracking-tight text-stone-100">Career Hub</span>
+        <div className="px-5 py-5">
+          <img src="/brand/horizontal-dark.svg" alt="Monarch Career Hub" className="h-10 w-auto" />
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:gap-5 md:pb-0">
           {groups.map((group) => (
