@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/platform/data/supabase";
@@ -63,7 +64,7 @@ export function HomePage() {
               {moves.map((e, i) => (
                 <li key={i} className="flex gap-3">
                   <span className="text-sage-300">{ADVANCE[e.to_stage]}</span>
-                  <span className="truncate text-stone-300">{name(e.posting_id)}</span>
+                  <Link to={`/pipeline?posting=${e.posting_id}`} className="truncate text-stone-300 hover:text-stone-100 hover:underline">{name(e.posting_id)}</Link>
                 </li>
               ))}
             </ul>
@@ -79,12 +80,14 @@ export function HomePage() {
           ) : (
             <ul className="mt-3 space-y-3">
               {newGood.slice(0, 5).map((m) => (
-                <li key={m.id} className="flex items-center gap-3">
-                  <FitBadge score={m.fit_score} />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm text-stone-100">{m.title}</p>
-                    <p className="truncate text-xs text-stone-400">{m.company_name}</p>
-                  </div>
+                <li key={m.id}>
+                  <Link to={`/discover?match=${m.id}`} className="group flex items-center gap-3">
+                    <FitBadge score={m.fit_score} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm text-stone-100 group-hover:underline">{m.title}</p>
+                      <p className="truncate text-xs text-stone-400">{m.company_name}</p>
+                    </div>
+                  </Link>
                 </li>
               ))}
             </ul>
@@ -96,7 +99,7 @@ export function HomePage() {
             <p className="eyebrow">Interviewing</p>
             <ul className="mt-3 space-y-2 text-sm text-stone-200">
               {interviewing.map((p) => (
-                <li key={p.id}>{p.companies?.name} · {p.title}</li>
+                <li key={p.id}><PostingLink id={p.id}>{p.companies?.name} · {p.title}</PostingLink></li>
               ))}
             </ul>
             <Link to="/coach" className="mt-3 inline-block text-sm text-brass-300 hover:underline">Practice for these →</Link>
@@ -109,7 +112,7 @@ export function HomePage() {
             <p className="mt-1 text-xs text-stone-500">No movement in 10+ days. A follow-up or a decision to let it go both count.</p>
             <ul className="mt-3 space-y-2 text-sm text-stone-300">
               {stale.slice(0, 6).map((p) => (
-                <li key={p.id}>{p.companies?.name} · {p.title}</li>
+                <li key={p.id}><PostingLink id={p.id}>{p.companies?.name} · {p.title}</PostingLink></li>
               ))}
             </ul>
           </Card>
@@ -117,6 +120,10 @@ export function HomePage() {
       </div>
     </>
   );
+}
+
+function PostingLink({ id, children }: { id: string; children: ReactNode }) {
+  return <Link to={`/pipeline?posting=${id}`} className="hover:text-stone-100 hover:underline">{children}</Link>;
 }
 
 function Stat({ label, value, to }: { label: string; value: number; to: string }) {

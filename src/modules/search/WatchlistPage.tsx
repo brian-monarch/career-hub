@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { detectAts } from "@shared/jobs";
+import { detectAts } from "@shared/jobs-util";
 import { Button } from "@/platform/ui/Button";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
 import type { Company } from "@/platform/data/types";
 import { useCompanies, useSaveCompany, useSuggestCompanies } from "./data";
 
-const ATS_LABEL: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", other: "Not scannable" };
+const ATS_LABEL: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", other: "Job sites" };
 
 export function WatchlistPage() {
   const { data: companies = [], isLoading } = useCompanies();
@@ -37,8 +37,9 @@ export function WatchlistPage() {
         </Button>
       </PageHeader>
       <p className="-mt-4 mb-6 max-w-2xl text-sm text-stone-400">
-        Companies you want to work for. Add each one's careers page and Discover scans it for product leadership roles.
-        Greenhouse, Lever, Ashby and Workday boards can be scanned; anything else, paste the posting into Discover.
+        Companies you want to work for. Add each one's careers page: Greenhouse, Lever, Ashby and Workday boards are scanned
+        directly every day. Every other company is searched by name on the job sites (Google for Jobs, which carries LinkedIn and
+        Indeed), two a day in rotation.
       </p>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
@@ -47,7 +48,9 @@ export function WatchlistPage() {
             <Empty title="No companies yet">Add a few on the right, one per line.</Empty>
           ) : (
             <>
-              <p className="eyebrow">{watch.length + suggested.length} companies · {scannable} scanned daily</p>
+              <p className="eyebrow">
+                {watch.length + suggested.length} companies · {scannable} job boards scanned daily · {watch.length + suggested.length - scannable} searched on job sites
+              </p>
               {watch.map((c) => <CompanyRow key={c.id} company={c} />)}
             </>
           )}
@@ -86,7 +89,7 @@ export function WatchlistPage() {
 function CompanyRow({ company }: { company: Company }) {
   const save = useSaveCompany();
   const [url, setUrl] = useState(company.careers_url ?? "");
-  const [editing, setEditing] = useState(!company.careers_url);
+  const [editing, setEditing] = useState(false);
   const detected = url ? detectAts(url) : null;
 
   async function saveUrl() {
@@ -104,15 +107,17 @@ function CompanyRow({ company }: { company: Company }) {
     <div className="card p-4">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-medium text-stone-100">{company.name}</span>
-        {company.ats && (
-          <span className={`rounded border px-1.5 py-0.5 text-[11px] ${company.ats === "other" ? "border-stone-700 text-stone-500" : "border-sage-600 text-sage-300"}`}>
-            {ATS_LABEL[company.ats]}
+        {company.ats && company.ats !== "other" ? (
+          <span className="rounded border border-sage-600 px-1.5 py-0.5 text-[11px] text-sage-300">{ATS_LABEL[company.ats]}</span>
+        ) : (
+          <span className="rounded border border-stone-700 px-1.5 py-0.5 text-[11px] text-stone-400" title="No job board we can read directly, so it is searched by name on the job sites">
+            Job sites
           </span>
         )}
         {company.origin === "suggested" && <span className="rounded border border-brass-300/50 px-1.5 py-0.5 text-[11px] text-brass-300">Suggested</span>}
         {company.last_scanned_at && <span className="text-xs text-stone-500">scanned {new Date(company.last_scanned_at).toLocaleDateString()}</span>}
         <div className="ml-auto flex gap-1">
-          {!editing && <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(true)}>Edit</Button>}
+          {!editing && <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(true)}>{company.careers_url ? "Edit" : "Add careers page"}</Button>}
           <Button
             variant="ghost"
             className="px-2 py-1 text-xs"
@@ -132,9 +137,10 @@ function CompanyRow({ company }: { company: Company }) {
             onChange={(e) => setUrl(e.target.value)}
           />
           <Button variant="secondary" onClick={saveUrl} disabled={save.isPending}>Save</Button>
+          <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
           {url && (
             <p className={`w-full text-xs ${detected ? "text-sage-300" : "text-stone-500"}`}>
-              {detected ? `${ATS_LABEL[detected.ats]} board detected. It will be scanned.` : "Not a board we can scan yet. Paste its postings into Discover instead."}
+              {detected ? `${ATS_LABEL[detected.ats]} board detected. It will be scanned.` : "Not a board we can read directly. It will be searched by name on the job sites instead."}
             </p>
           )}
         </div>

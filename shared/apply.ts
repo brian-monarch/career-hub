@@ -1,19 +1,7 @@
 import { z } from "zod";
 
-/**
- * Character limits shared by the UI (input maxLength and counters) and the API.
- * Context fields (profile, posting text, fit notes) are trimmed to fit rather than
- * rejected, so a long saved profile or job description never blocks tailoring.
- */
-export const LIMITS = {
-  profileAbout: 8000,
-  instructions: 2000,
-  baseResume: 40000,
-  company: 200,
-  title: 500,
-  description: 60000,
-  fitNotes: 8000,
-} as const;
+import { LIMITS } from "./apply-limits.js";
+export { LIMITS };
 
 /** Optional text that is trimmed to `max` characters instead of failing validation. */
 const context = (max: number) =>

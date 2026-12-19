@@ -1,5 +1,5 @@
 import { adminClient, ownerUserId } from "../server/admin.js";
-import { json, requireUser } from "../server/http.js";
+import { json, requireUser, secretMatches } from "../server/http.js";
 import { suggestCompanies } from "../server/suggest.js";
 
 export const config = { maxDuration: 300 };
@@ -12,7 +12,7 @@ const WEEK = 7 * 86_400_000;
  */
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return json(401, { error: "Bad cron secret." });
+  if (!secretMatches(request.headers.get("authorization"), secret && `Bearer ${secret}`)) return json(401, { error: "Bad cron secret." });
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
   try {

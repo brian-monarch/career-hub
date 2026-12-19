@@ -48,6 +48,7 @@ Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you pre
 1. Deletes roles older than 21 days (by posting date, else the date found) that you did not add to the pipeline.
 2. Finds roles from three kinds of source:
    - every watchlist company with a Greenhouse, Lever, Ashby or Workday board, including **suggested** companies;
+   - every other watchlist company (its careers site isn't a board we can read, e.g. Taleo, BrassRing, Avature or a custom site), searched by name on JSearch, two a run in rotation (`JSEARCH_COMPANY_QUERIES_PER_RUN`), keeping only postings whose employer is that company;
    - job-site APIs when their keys are set: **JSearch** (Google for Jobs, which carries LinkedIn, Indeed, Glassdoor and company sites) and **Adzuna**, searched with your target titles, metro and remote preference;
    - forwarded LinkedIn job alert emails (`api/inbound-email.ts`).
 3. Holds back only roles you have never seen. `job_seen` remembers every role by its source id and by company + normalized title, so reposts, the same role from two sources, dismissed roles, deleted roles and pipeline roles never come back. When a duplicate brings a fuller description (for example a LinkedIn alert later found through JSearch), the existing copy is filled in.
@@ -68,7 +69,7 @@ Supabase > Authentication > URL Configuration:
 - Site URL: the production Vercel URL
 - Redirect URLs: add `https://*-monarch-ai2.vercel.app/**` (preview deploys) and `http://localhost:5173/**`
 
-After your first sign-in, turn off new sign-ups: Authentication > Sign In / Providers > "Allow new users to sign up" off.
+Sign-ups can stay open (friends can look around), because the AI features and server jobs only run for the addresses in `ALLOWED_EMAILS`, and row-level security keeps every account's data to itself. To lock the app to yourself, turn off Authentication > Sign In / Providers > "Allow new users to sign up" after your first sign-in.
 
 ### 3. Vercel environment variables
 Vercel > career-hub > Settings > Environment Variables (all environments):
@@ -78,11 +79,14 @@ Vercel > career-hub > Settings > Environment Variables (all environments):
 | `VITE_SUPABASE_URL` | `https://qhmohtyjvgasmabfggdp.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Supabase > Project Settings > API Keys > `anon` / publishable key |
 | `ANTHROPIC_API_KEY` | Anthropic Console > API Keys (set a monthly spend limit) |
-| `ALLOWED_EMAILS` | your email; only these accounts can call the coach. The first one owns scheduled runs |
+| `ALLOWED_EMAILS` | **required**: your email. Only these accounts can use the AI features and run the feed; with it empty, they're refused. The first one owns scheduled runs and email intake |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase > Project Settings > API Keys > `service_role` / secret key (server only; used by the job feed and email ingest) |
 | `CRON_SECRET` | any long random string; Vercel sends it on scheduled runs so nobody else can trigger the feed |
 | `JSEARCH_API_KEY` | optional: RapidAPI key subscribed to JSearch (free Basic plan) |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | optional: from developer.adzuna.com |
+| `JSEARCH_QUERIES_PER_RUN`, `JSEARCH_COMPANY_QUERIES_PER_RUN` | optional: title searches (default 3) and company-name searches (default 2) per run. 5 a day is about 150 of the free tier's 200 a month |
+| `INGEST_SECRET` | shared secret the Cloudflare email worker sends (see `workers/email-ingest.js`) |
+| `INGEST_ALLOWED_SENDERS` | optional: extra senders for email intake, as addresses or `@domain`, comma-separated. LinkedIn, Google and `ALLOWED_EMAILS` are always allowed; mail from anyone else is logged and ignored |
 
 Redeploy after adding them.
 
@@ -93,6 +97,16 @@ npm install
 npx vercel dev               # runs the app and /api together
 ```
 `npm run dev` runs the front end alone (the coach needs `/api`).
+
+## Security
+- Row-level security on every table: each account sees only its own rows.
+- Secrets (Claude key, Supabase service key, cron and ingest secrets) live only in Vercel env vars; the browser gets only the publishable Supabase key.
+- `vercel.json` sends a strict Content-Security-Policy (own origin plus Supabase only), blocks framing, and limits the microphone to this site.
+- Job links from outside sources are kept only if they are http(s); Workday hosts must be `*.myworkdayjobs.com`.
+- Database helper functions are callable by the server only (`20261219020000_lock_down_functions.sql`).
+
+## Build your own
+Fork this repo, create your own Supabase project and Vercel project, and follow Setup with your own keys and your email in `ALLOWED_EMAILS`. Nothing personal is in the code: your preferences, watchlist, resume and stories go in through the app.
 
 ## Privacy
 No real career material lives in this repo. Stories, transcripts and feedback live only in the Supabase database, readable only with your session (row-level security on every table).

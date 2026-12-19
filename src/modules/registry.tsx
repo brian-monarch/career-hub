@@ -1,14 +1,16 @@
-import type { ReactNode } from "react";
-import { CoachPage } from "@/modules/coach/CoachPage";
-import { ProgressPage } from "@/modules/coach/ProgressPage";
-import { StoriesPage } from "@/modules/stories/StoriesPage";
-import { ApplyPage } from "@/modules/apply/ApplyPage";
-import { LibraryPage } from "@/modules/library/LibraryPage";
-import { HomePage } from "@/modules/search/HomePage";
-import { DiscoverPage } from "@/modules/search/DiscoverPage";
-import { PipelinePage } from "@/modules/search/PipelinePage";
-import { WatchlistPage } from "@/modules/search/WatchlistPage";
-import { PreferencesPage } from "@/modules/search/PreferencesPage";
+import { lazy, type ReactNode } from "react";
+
+// Each page is its own chunk, loaded the first time it is opened.
+const CoachPage = lazy(() => import("@/modules/coach/CoachPage").then((m) => ({ default: m.CoachPage })));
+const ProgressPage = lazy(() => import("@/modules/coach/ProgressPage").then((m) => ({ default: m.ProgressPage })));
+const StoriesPage = lazy(() => import("@/modules/stories/StoriesPage").then((m) => ({ default: m.StoriesPage })));
+const ApplyPage = lazy(() => import("@/modules/apply/ApplyPage").then((m) => ({ default: m.ApplyPage })));
+const LibraryPage = lazy(() => import("@/modules/library/LibraryPage").then((m) => ({ default: m.LibraryPage })));
+const HomePage = lazy(() => import("@/modules/search/HomePage").then((m) => ({ default: m.HomePage })));
+const DiscoverPage = lazy(() => import("@/modules/search/DiscoverPage").then((m) => ({ default: m.DiscoverPage })));
+const PipelinePage = lazy(() => import("@/modules/search/PipelinePage").then((m) => ({ default: m.PipelinePage })));
+const WatchlistPage = lazy(() => import("@/modules/search/WatchlistPage").then((m) => ({ default: m.WatchlistPage })));
+const PreferencesPage = lazy(() => import("@/modules/search/PreferencesPage").then((m) => ({ default: m.PreferencesPage })));
 
 /**
  * Each job to be done is a module with its own folder under src/modules.

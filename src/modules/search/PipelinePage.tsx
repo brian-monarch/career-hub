@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import type { Fit } from "@shared/jobs";
+import { safeUrl } from "@shared/jobs-util";
 import { Button } from "@/platform/ui/Button";
 import { Label, PageHeader } from "@/platform/ui/primitives";
 import { ARCHIVE_STAGES, STAGES, type Posting, type Stage } from "@/platform/data/types";
@@ -25,7 +26,10 @@ export function PipelinePage() {
   const move = useMovePosting();
   const [dragId, setDragId] = useState<string | null>(null);
   const [overStage, setOverStage] = useState<Stage | null>(null);
-  const [selected, setSelected] = useState<Posting | null>(null);
+  // The open role lives in the URL (?posting=<id>) so Home can link straight to it.
+  const [params, setParams] = useSearchParams();
+  const selectedId = params.get("posting");
+  const setSelected = (p: Posting | null) => setParams(p ? { posting: p.id } : {}, { replace: true });
   const [adding, setAdding] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
 
@@ -93,7 +97,9 @@ export function PipelinePage() {
         </div>
       )}
 
-      {selected && <PostingDrawer posting={postings.find((p) => p.id === selected.id) ?? selected} onClose={() => setSelected(null)} />}
+      {selectedId && postings.some((p) => p.id === selectedId) && (
+        <PostingDrawer posting={postings.find((p) => p.id === selectedId)!} onClose={() => setSelected(null)} />
+      )}
     </>
   );
 }
@@ -106,6 +112,14 @@ function PostingCard({ posting: p, dragging, onDragStart, onClick }: { posting: 
       draggable={Boolean(onDragStart)}
       onDragStart={onDragStart}
       onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
       className={`cursor-pointer rounded-md border bg-navy-900 p-3 shadow-soft transition-all duration-150 hover:shadow-deep ${
         stale ? "border-terracotta-600/70" : "border-stone-700"
       } ${dragging ? "opacity-40" : ""}`}
@@ -117,10 +131,29 @@ function PostingCard({ posting: p, dragging, onDragStart, onClick }: { posting: 
         </div>
         {p.fit_score != null && <span className="font-mono text-xs text-stone-300">{p.fit_score}</span>}
       </div>
-      <p className={`mt-2 font-mono text-[11px] ${stale ? "text-terracotta-300" : "text-stone-500"}`}>
-        {days}d in {STAGE_LABEL[p.stage].toLowerCase()}
-      </p>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <p className={`font-mono text-[11px] ${stale ? "text-terracotta-300" : "text-stone-500"}`}>
+          {days}d in {STAGE_LABEL[p.stage].toLowerCase()}
+        </p>
+        <StageMenu posting={p} />
+      </div>
     </div>
+  );
+}
+
+/** Moves a card without dragging: works on a phone and with the keyboard. */
+function StageMenu({ posting: p }: { posting: Posting }) {
+  const move = useMovePosting();
+  return (
+    <select
+      aria-label={`Move ${p.title} to another stage`}
+      className="max-w-[7.5rem] cursor-pointer rounded border border-stone-700 bg-navy-950 px-1 py-0.5 text-[11px] text-stone-400 hover:text-stone-200"
+      value={p.stage}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => move.mutate({ id: p.id, stage: e.target.value as Stage })}
+    >
+      {[...STAGES, ...ARCHIVE_STAGES].map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+    </select>
   );
 }
 
@@ -130,6 +163,13 @@ function PostingDrawer({ posting: p, onClose }: { posting: Posting; onClose: () 
   const [notes, setNotes] = useState(p.notes ?? "");
   const fit = p.fit_detail as Fit | null;
   const comp = formatComp(p.comp_min, p.comp_max);
+  const href = safeUrl(p.url);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   return (
     <div className="fixed inset-0 z-20 flex justify-end bg-black/50" onClick={onClose}>
@@ -164,8 +204,8 @@ function PostingDrawer({ posting: p, onClose }: { posting: Posting; onClose: () 
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <Link to={`/apply?posting=${p.id}`} className="text-sm text-brass-300 hover:underline">Tailor resume / cover letter →</Link>
           <Link to={`/library?posting=${p.id}`} className="text-sm text-brass-300 hover:underline">Resumes and letters sent →</Link>
-          {p.url && (
-            <a href={p.url} target="_blank" rel="noreferrer" className="text-sm text-stone-400 hover:text-stone-200">
+          {href && (
+            <a href={href} target="_blank" rel="noreferrer" className="text-sm text-stone-400 hover:text-stone-200">
               Open posting ↗
             </a>
           )}

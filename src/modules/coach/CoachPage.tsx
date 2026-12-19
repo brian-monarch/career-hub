@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { PERSONAS, deliveryStats, type CoachResponse, type PersonaKey } from "@shared/coach";
+import { PERSONAS, deliveryStats, type PersonaKey } from "@shared/coach-constants";
+import type { CoachResponse } from "@shared/coach";
 import { Button } from "@/platform/ui/Button";
 import { Card, Label, PageHeader } from "@/platform/ui/primitives";
 import { useStories } from "@/platform/data/queries";
