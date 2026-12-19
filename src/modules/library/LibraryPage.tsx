@@ -176,7 +176,7 @@ function DocItem({ group, currentId }: { group: DocGroup; currentId?: string }) 
             <p className="eyebrow">{KIND_LABEL[head.kind]}</p>
             {isCurrent && <span className="rounded bg-sage-400/15 px-1.5 py-0.5 text-[11px] text-sage-300">Used for tailoring</span>}
             {sent && <span className="rounded bg-brass-300/15 px-1.5 py-0.5 text-[11px] text-brass-300">Sent {fmtDate(sent)}</span>}
-            {head.source === "generated" && <span className="text-[11px] text-stone-500">made in Tailor</span>}
+            {!isBase && head.source === "generated" && <span className="text-[11px] text-stone-500">made in Tailor</span>}
           </div>
           <p className="mt-1 text-sm text-stone-200">{head.label ?? (isBase ? "Base resume" : head.title?.split(" · ")[0])}</p>
           <p className="text-xs text-stone-500">Saved {fmtDate(head.created_at)}{head.notes ? ` · ${head.notes}` : ""}</p>
