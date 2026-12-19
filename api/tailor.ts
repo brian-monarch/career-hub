@@ -13,7 +13,14 @@ Non-negotiable:
 - Use only facts in his base resume and notes. Never invent employers, titles, dates, numbers, tools or outcomes. Rewording, reordering, and choosing emphasis are fine; adding claims is not.
 - Where he facilitated rather than decided, say so accurately ("led delivery of", "drove alignment across"), never "owned the decision".
 - Plain, specific language. No buzzwords: avoid "results-driven", "passionate", "synergy", "leverage" as a verb, "spearheaded", "dynamic".
-- Write in his voice: direct, concrete, first person in letters, implied first person in resume bullets.`;
+- First person in letters, implied first person in resume bullets.
+
+Voice: he must sound like himself on a good day, not like someone else.
+- When <his_voice> is given, follow its guide closely and match the rhythm, vocabulary and plainness of <his_writing>. Those are his real words. His voice guide wins over your own sense of good style.
+- Improve within his voice: lead with the outcome, say "I" for his own calls, add the number where the resume has one, cut filler. Do not add flourish he wouldn't use.
+- No rhetorical framing or slogans ("My work comes down to one idea", "one principle", "one thing", "Here's the thing", "That's the point"), no punchline contrasts ("I'd rather X than Y", "not A, but B" for effect), no colon reveals, no em-dashes.
+- Every line must pass this test: could he say it out loud in an interview without it sounding rehearsed?
+- List in voice_stretch any line where you pushed past how he normally writes, so he can decide.`;
 
 const RESUME_TASK = `Tailor the base resume to this posting.
 - Rewrite the summary (3 lines max) to lead with what this role needs most that he has done.
@@ -27,13 +34,25 @@ const LETTER_TASK = `Write a cover letter for this posting.
 - Close with one sentence on what he would focus on first and a plain sign-off.
 - 250-350 words. No "I am writing to apply". No restating the whole resume.`;
 
+const REVISE_TASK = `This is a revision. <previous_version> is the last draft and <his_feedback> says what is wrong with it. Where these steps conflict with the first-draft steps above, these win.
+- Make every change his feedback asks for. Where it names a problem without a fix, fix it in his voice.
+- If the feedback points at a pattern (a phrase, a tone, a habit), fix every instance of it, not only the one he quoted.
+- Keep the rest of the previous version unless the feedback implies it should change. Don't churn lines he didn't object to.
+- The same rules apply: only facts from the base resume and notes, and every role, title and date exactly as in the base resume.
+- In feedback_applied, say what you changed for each point. If his feedback is a general preference about how he writes, put it in voice_rule as one short rule.`;
+
 function buildPrompt(r: TailorRequest): string {
+  const voice = r.voice;
   return [
+    voice?.guide || voice?.samples
+      ? `<his_voice>\n${voice.guide ? `<voice_guide>\n${voice.guide}\n</voice_guide>\n` : ""}${voice.samples ? `<his_writing>\n${voice.samples}\n</his_writing>\n` : ""}</his_voice>`
+      : "",
     `<base_resume>\n${r.baseResume}\n</base_resume>`,
     r.headline ? `<about_him>\n${r.headline}\n</about_him>` : "",
     `<posting company="${r.posting.company}" title="${r.posting.title}">\n${r.posting.description ?? "(no description saved; work from the title)"}\n</posting>`,
     r.posting.fitNotes ? `<fit_assessment>\n${r.posting.fitNotes}\n</fit_assessment>` : "",
     r.instructions ? `<his_instructions>\n${r.instructions}\n</his_instructions>` : "",
+    r.revise ? `<previous_version>\n${r.revise.previous}\n</previous_version>\n\n<his_feedback>\n${r.revise.feedback}\n</his_feedback>` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -61,7 +80,7 @@ export async function POST(request: Request): Promise<Response> {
     if (req.kind === "resume") {
       const stream = client.beta.messages.stream({
         ...common,
-        system: `${SHARED_RULES}\n\n${RESUME_TASK}`,
+        system: system(RESUME_TASK, req),
         output_config: { effort: "medium", format: betaZodOutputFormat(TailoredResumeSchema) },
       });
       const msg = await stream.finalMessage();
@@ -72,7 +91,7 @@ export async function POST(request: Request): Promise<Response> {
     } else {
       const stream = client.beta.messages.stream({
         ...common,
-        system: `${SHARED_RULES}\n\n${LETTER_TASK}`,
+        system: system(LETTER_TASK, req),
         output_config: { effort: "medium", format: betaZodOutputFormat(CoverLetterSchema) },
       });
       const msg = await stream.finalMessage();
@@ -86,6 +105,10 @@ export async function POST(request: Request): Promise<Response> {
     if (err instanceof SyntaxError) return json(502, { error: "The response was cut off. Try again." });
     return claudeErrorResponse(err);
   }
+}
+
+function system(task: string, r: TailorRequest): string {
+  return [SHARED_RULES, task, r.revise ? REVISE_TASK : ""].filter(Boolean).join("\n\n");
 }
 
 function textOf(content: Anthropic.Beta.BetaContentBlock[]): string {

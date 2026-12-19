@@ -26,6 +26,9 @@ export type Doc = {
   file_name: string | null;
   mime_type: string | null;
   size_bytes: number | null;
+  /** The version this one was revised from, and the feedback that produced it. */
+  parent_id?: string | null;
+  feedback?: string | null;
   created_at: string;
 };
 

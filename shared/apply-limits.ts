@@ -11,4 +11,7 @@ export const LIMITS = {
   title: 500,
   description: 60000,
   fitNotes: 8000,
+  voiceGuide: 12000,
+  voiceSamples: 30000,
+  feedback: 4000,
 } as const;
