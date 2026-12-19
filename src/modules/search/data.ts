@@ -84,14 +84,34 @@ export function useDeleteCompany() {
 
 /* ───────────── Matches (inbox) ───────────── */
 
+/** Every job_matches column a list needs, without the (large) description. */
+const LIST_COLS =
+  "id, company_id, company_name, source, external_id, title, url, location, posted_at, comp_min, comp_max, fit_score, fit_summary, fit_detail, status, triage_score, released_at, via, dismiss_reason, posting_id, found_at, description_len";
+
+/** Lists roles without descriptions. Before the 2026-12-19 migration adds description_len, falls back to every column. */
+async function listMatches(build: (cols: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<JobMatch[]> {
+  const res = await build(LIST_COLS);
+  if (res.error?.message.includes("description_len")) return unwrap<JobMatch[]>((await build("*")) as { data: JobMatch[] | null; error: { message: string } | null });
+  return unwrap<JobMatch[]>(res as { data: JobMatch[] | null; error: { message: string } | null });
+}
+
+/** A role's full description, loaded when it's needed (scoring, adding to the pipeline). */
+export async function loadDescription(m: Pick<JobMatch, "id" | "description">): Promise<string | null> {
+  if (m.description !== undefined) return m.description;
+  const row = unwrap<{ description: string | null }>(await supabase.from("job_matches").select("description").eq("id", m.id).single());
+  return row.description;
+}
+
+export const descriptionLength = (m: Pick<JobMatch, "description" | "description_len">) => m.description_len ?? m.description?.length ?? 0;
+
 export function useMatches() {
   return useQuery({
     queryKey: ["job_matches"],
-    queryFn: async () =>
-      unwrap<JobMatch[]>(
-        await supabase
+    queryFn: () =>
+      listMatches((cols) =>
+        supabase
           .from("job_matches")
-          .select("*")
+          .select(cols)
           .neq("status", "held")
           .order("fit_score", { ascending: false, nullsFirst: false })
           .order("found_at", { ascending: false })
@@ -112,11 +132,12 @@ async function recentDismissals() {
 }
 
 async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "description">) {
-  if (!m.description || m.description.length < 40) return null;
+  const description = await loadDescription(m);
+  if (!description || description.length < 40) return null;
   const res = await callApi<ScoreResponse>("/api/jobs-score", {
     profile,
     dismissals: await recentDismissals(),
-    posting: { title: m.title, company: m.company_name, url: m.url ?? undefined, location: m.location ?? undefined, description: m.description.slice(0, 60000) },
+    posting: { title: m.title, company: m.company_name, url: m.url ?? undefined, location: m.location ?? undefined, description: description.slice(0, 60000) },
   });
   const f = res.fit;
   unwrap(
@@ -146,11 +167,11 @@ export function useHeld(enabled: boolean) {
   return useQuery({
     queryKey: ["job_matches", "held"],
     enabled,
-    queryFn: async () =>
-      unwrap<JobMatch[]>(
-        await supabase
+    queryFn: () =>
+      listMatches((cols) =>
+        supabase
           .from("job_matches")
-          .select("*")
+          .select(cols)
           .eq("status", "held")
           .order("fit_score", { ascending: false, nullsFirst: false })
           .order("triage_score", { ascending: false, nullsFirst: false })
@@ -287,7 +308,7 @@ export function usePromoteMatch() {
             fit_score: m.fit_score,
             fit_rationale: m.fit_summary,
             fit_detail: m.fit_detail,
-            description: m.description,
+            description: await loadDescription(m),
             stage: "identified",
           })
           .select()

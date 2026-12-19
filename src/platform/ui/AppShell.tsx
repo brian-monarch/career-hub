@@ -1,9 +1,14 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { Suspense } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary, PageLoading } from "@/platform/ui/ErrorBoundary";
 import { modules } from "@/modules/registry";
 import { signOut, useAuth } from "@/platform/auth/AuthProvider";
 
 export function AppShell() {
   const { session } = useAuth();
+  const { pathname } = useLocation();
+  // The pipeline board needs the full width for six columns.
+  const wide = pathname.startsWith("/pipeline");
   const groups = [...new Set(modules.map((m) => m.group))];
 
   return (
@@ -37,15 +42,19 @@ export function AppShell() {
             </div>
           ))}
         </nav>
-        <div className="hidden px-5 py-6 md:block">
-          <p className="truncate text-xs text-stone-500">{session?.user.email}</p>
-          <button onClick={signOut} className="mt-1 cursor-pointer text-xs text-stone-400 hover:text-stone-200">
+        <div className="flex items-center justify-between gap-3 px-5 pb-3 md:block md:py-6">
+          <p className="truncate text-xs text-stone-400">{session?.user.email}</p>
+          <button onClick={signOut} className="cursor-pointer text-xs text-stone-400 hover:text-stone-200 md:mt-1">
             Sign out
           </button>
         </div>
       </aside>
-      <main className="mx-auto w-full max-w-6xl px-4 py-8 md:px-10 md:py-10">
-        <Outlet />
+      <main className={`mx-auto w-full px-4 py-8 md:px-10 md:py-10 ${wide ? "max-w-[1800px]" : "max-w-6xl"}`}>
+        <ErrorBoundary resetKey={pathname}>
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );

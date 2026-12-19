@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient, type User } from "@supabase/supabase-js";
 
@@ -19,14 +20,29 @@ export async function requireUser(request: Request, opts: { needsClaude?: boolea
   const { data, error } = await createClient(supabaseUrl, supabaseKey).auth.getUser(token);
   if (error || !data.user) return json(401, { error: "Session expired. Sign in again." });
 
-  const allowed = (process.env.ALLOWED_EMAILS ?? "")
+  // Fails closed: anyone can sign in with Google, so the AI features (which spend the
+  // owner's Claude credits) and server jobs only run for the addresses listed here.
+  const allowed = allowedEmails();
+  if (!allowed.length) return json(500, { error: "ALLOWED_EMAILS is not set on this deploy. Add your email in Vercel." });
+  if (!allowed.includes((data.user.email ?? "").toLowerCase())) {
+    return json(403, { error: "This account isn't on this Career Hub's access list. To use it, build your own copy (see the README)." });
+  }
+  return data.user;
+}
+
+export function allowedEmails(): string[] {
+  return (process.env.ALLOWED_EMAILS ?? "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  if (allowed.length && !allowed.includes((data.user.email ?? "").toLowerCase())) {
-    return json(403, { error: "This account is not allowed to use Career Hub's AI features." });
-  }
-  return data.user;
+}
+
+/** Compares a secret header in constant time. */
+export function secretMatches(given: string | null, expected: string | undefined): boolean {
+  if (!expected || !given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 /** A 400 whose `error` says what to fix, e.g. `headline: Too big: expected string to have <=2000 characters`. */
