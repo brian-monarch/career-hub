@@ -23,6 +23,7 @@ api/company-suggest.ts  weekly: finds companies similar to the watchlist with a 
 api/jobs-score.ts  extracts a posting's details and scores fit 1-10 against your search preferences
 api/tailor.ts      tailors the base resume or writes a cover letter for a pipeline role (facts from the base resume only)
 api/inbound-email.ts  receives forwarded job alert emails (via workers/email-ingest.js on Cloudflare) and adds the jobs to Discover
+api/email-status.ts   receives job-search mail from the Gmail sync script (shared/gmailSyncScript.ts) and updates the Pipeline
 supabase/migrations/   SQL schema (all v1 tables, RLS on every table)
 ```
 
@@ -53,6 +54,20 @@ Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you pre
 
 Each run is logged in `feed_runs` and summarized above the Discover table.
 
+## How Gmail status sync works
+
+Preferences > **Gmail status sync** makes a Google Apps Script with your own private sync key. You paste it into script.google.com in the Google account you job hunt from and run `setup` once; it then runs hourly inside your account. Career Hub never gets access to your mailbox: it only sees what the script sends.
+
+1. The script searches Gmail for job-search mail (applicant-tracking senders such as Greenhouse, Lever, Workday, SmartRecruiters, and subjects like "your application" or "interview"; job alerts and newsletters are excluded) and posts new messages to `api/email-status.ts`, authenticated by the sync key. Only the key's SHA-256 hash is stored, in `search_profile`.
+2. Claude reads each email once (`email_updates` remembers every Gmail message id) and decides its kind (application received, interview invite, assessment, rejection, offer, recruiter outreach, role closed) and which Pipeline role it is about.
+3. The rules in `shared/emailStatus.ts` decide what happens:
+   - **Moved, with Undo**: a clear email about a role in the pipeline that moves it forward (or to Rejected), when "Move roles on their own" is on.
+   - **Suggested**: unsure matches, roles not in the pipeline yet ("Add as Applied?"), anything that would reopen an ended role, or every change when auto-move is off.
+   - **Noted**: job mail that changes nothing (e.g. an application confirmation for a role already at Interviewing). Mail that is not about the search keeps only its id.
+4. The Pipeline page shows suggestions and the last two weeks of moves at the top, and each role's drawer lists its emails. Dragging a card or picking a stage by hand always works, and a manual move made after the email arrived is never overwritten.
+
+Career Hub stores the sender, subject and a one-line summary, never the email body.
+
 ## Setup
 
 ### 1. Database
@@ -78,6 +93,7 @@ Vercel > career-hub > Settings > Environment Variables (all environments):
 | `CRON_SECRET` | any long random string; Vercel sends it on scheduled runs so nobody else can trigger the feed |
 | `JSEARCH_API_KEY` | optional: RapidAPI key subscribed to JSearch (free Basic plan) |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | optional: from developer.adzuna.com |
+| `INGEST_ALLOWED_SENDERS` | optional: extra addresses allowed to forward job alerts to the ingest address (addresses in `ALLOWED_EMAILS` are always allowed; mail from anyone else is dropped unread) |
 
 Redeploy after adding them.
 

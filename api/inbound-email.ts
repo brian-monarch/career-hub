@@ -9,6 +9,16 @@ export const config = { maxDuration: 120 };
 
 const MODEL = "claude-opus-5-5";
 
+/** Gmail sends its forwarding confirmation code from here. */
+const GMAIL_CONFIRMATION_SENDERS = ["forwarding-noreply@google.com"];
+
+/** Lowercases and drops a +tag, so Gmail's forwarding envelope (you+caf_=...@gmail.com) matches you@gmail.com. */
+function normalizeAddress(a: string | null | undefined): string {
+  const m = (a ?? "").trim().toLowerCase().replace(/^.*<([^>]+)>.*$/, "$1");
+  const [local, domain] = m.split("@");
+  return domain ? `${local.split("+")[0]}@${domain}` : "";
+}
+
 const AlertSchema = z.object({
   jobs: z.array(
     z.object({
@@ -41,6 +51,19 @@ export async function POST(request: Request): Promise<Response> {
   if (userErr) return json(500, { error: userErr.message });
   const user = users.users.find((u) => u.email?.toLowerCase() === owner);
   if (!user) return json(500, { error: "Owner account not found. Sign in to the app once first." });
+
+  // Only mail forwarded by the owner (or an address in INGEST_ALLOWED_SENDERS) is read, plus Gmail's
+  // one-time forwarding confirmation. Anything else sent to the ingest address is dropped unread.
+  const envelope = normalizeAddress(request.headers.get("x-mail-from"));
+  const allowed = new Set(
+    [...(process.env.ALLOWED_EMAILS ?? "").split(","), ...(process.env.INGEST_ALLOWED_SENDERS ?? "").split(",")]
+      .map(normalizeAddress)
+      .filter(Boolean),
+  );
+  if (!allowed.has(envelope) && !GMAIL_CONFIRMATION_SENDERS.includes(envelope)) {
+    await db.from("inbound_emails").insert({ user_id: user.id, sender: envelope || null, subject: null, error: "Dropped: sender not allowed." });
+    return json(200, { found: 0, added: 0, dropped: true });
+  }
 
   const email = await PostalMime.parse(await request.text());
   const body = (email.text || email.html?.replace(/<[^>]+>/g, " ") || "").replace(/\s+\n/g, "\n").slice(0, 80000);

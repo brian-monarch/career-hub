@@ -4,6 +4,7 @@ import { Card, Label, PageHeader } from "@/platform/ui/primitives";
 import type { SearchProfileRow } from "@/platform/data/types";
 import { LIMITS } from "@shared/apply";
 import { EMPTY_PROFILE, useProfile, useSaveProfile } from "./data";
+import { GmailSyncCard } from "./EmailUpdates";
 
 const LIST_FIELDS: { key: "target_titles" | "target_levels" | "domains" | "locations"; label: string; placeholder: string }[] = [
   { key: "target_titles", label: "Target titles", placeholder: "Director of Product, Head of Product, Senior Director Product Management" },
@@ -158,6 +159,7 @@ export function PreferencesPage() {
           </div>
         </form>
       </Card>
+      <GmailSyncCard />
     </>
   );
 }
