@@ -42,6 +42,8 @@ Each job to be done is its own module sharing one login, one database and one de
 
 `/library` keeps every base resume version and every tailored resume and cover letter, grouped by role. Each entry can hold text (what tailoring reads) and the files actually sent (.docx, .pdf); the formats of one document share a `group_id`. Files live in the private Storage bucket `documents` under `<user id>/`, and Storage policies let each account read and write only its own folder, so nothing is public and nothing is in this repo. One base resume is marked current (`is_current`); tailoring starts from it. Mark a tailored version as sent to remember what went out. Deleting a pipeline role keeps its documents (company and role are stored on each document).
 
+`/apply` writes from your voice and revises from feedback. **Your voice** (Apply page) holds a short guide to how you write and samples of your own writing (`search_profile.voice_guide`, `voice_samples`); both go with every tailoring request, so drafts sound like you, and each draft lists the lines where it pushed past how you usually write. On any version, **Give feedback** says what's wrong; the revision is saved as the next version (`documents.parent_id`, `feedback`) and the earlier one is kept. When feedback is a general preference ("no slogans"), the revision offers it as a rule; **Save to my voice** adds it to the guide for every future draft. Versions made outside the app can be pasted in as text to get feedback. Voice text lives only in your database, never in this repo.
+
 ## How the job feed works
 
 Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you press **Run now** on Discover, `api/job-feed.ts`:
