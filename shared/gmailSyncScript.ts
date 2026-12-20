@@ -53,7 +53,8 @@ function syncJobEmail() {
     if (threads.length < 100) break;
   }
 
-  for (let i = 0; i < messages.length; i += 20) {
+  // Always calls in at least once, so Career Hub can show when Gmail was last checked.
+  for (let i = 0; i === 0 || i < messages.length; i += 20) {
     const res = UrlFetchApp.fetch(APP_URL + "/api/email-status", {
       method: "post",
       contentType: "application/json",
