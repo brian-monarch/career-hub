@@ -211,25 +211,20 @@ export function GmailSyncCard() {
         your Pipeline. Career Hub keeps the sender, subject and a one-line summary, never the email itself.
       </p>
 
-      <label className="mt-4 flex items-start gap-2 text-sm text-stone-300">
-        <input
-          type="checkbox"
-          className="mt-0.5 h-4 w-4 accent-[var(--color-sage-400)]"
-          checked={sync?.email_auto_apply ?? true}
-          onChange={(e) => save.mutate({ email_auto_apply: e.target.checked })}
-        />
-        <span>
-          Move roles on their own when the email is clear (you can Undo any move from the Pipeline page).
-          <span className="block text-xs text-stone-500">Off: every change waits for you to accept it. Unsure matches and new roles always wait.</span>
-        </span>
-      </label>
-
-      {!script && (
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <Button variant={on ? "secondary" : "primary"} disabled={save.isPending} onClick={newScript}>
-            {on ? "Make a new script (turns off the old one)" : "Set up Gmail sync"}
-          </Button>
+      {on && !script && (
+        <p className="mt-3 max-w-2xl text-sm text-stone-400">
+          Clear updates move the role on their own; anything unsure waits for you. Undo any move from the Pipeline page.
+        </p>
+      )}
+      {!script && !on && (
+        <div className="mt-5">
+          <Button disabled={save.isPending} onClick={newScript}>Set up Gmail sync</Button>
         </div>
+      )}
+      {!script && on && (
+        <button className="mt-4 cursor-pointer text-xs text-stone-500 hover:text-stone-300" disabled={save.isPending} onClick={newScript}>
+          Reinstall or move to another Google account (replaces the current script)
+        </button>
       )}
       {save.error && <p className="mt-2 text-sm text-terracotta-300">{(save.error as Error).message}</p>}
 
