@@ -16,4 +16,6 @@ export const LIMITS = {
   positioning: 12000,
   reviewText: 40000,
   feedback: 4000,
+  coachNotes: 12000,
+  storyNotes: 20000,
 } as const;

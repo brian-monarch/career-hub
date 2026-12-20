@@ -39,16 +39,18 @@ export async function saveTake(args: {
     .single();
   if (takeErr) throw new Error(takeErr.message);
 
-  const s = args.result.feedback.scores;
+  const f = args.result.feedback;
   const { error: fbErr } = await supabase.from("feedback").insert({
     take_id: take.id,
     overall: args.result.overall,
-    score_structure: s.structure.score,
-    score_specificity: s.specificity.score,
-    score_impact: s.impact.score,
-    score_ownership: s.ownership.score,
-    score_relevance: s.relevance.score,
-    score_length: s.length.score,
+    rubric_version: 2,
+    s2_leveling: f.scores.leveling.score,
+    s2_structure: f.scores.structure.score,
+    s2_rigor: f.scores.rigor.score,
+    s2_ownership: f.scores.ownership.score,
+    s2_presence: f.scores.presence.score,
+    verdict: f.verdict,
+    level_read: f.level_read,
     detail: args.result.feedback,
     model: args.result.model,
     input_tokens: args.result.usage.input_tokens,

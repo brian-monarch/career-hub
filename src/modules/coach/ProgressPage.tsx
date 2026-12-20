@@ -6,13 +6,15 @@ import { useStories, useTakes } from "@/platform/data/queries";
 import type { FeedbackRow, TakeWithFeedback } from "@/platform/data/types";
 
 const COL: Record<(typeof RUBRIC)[number]["key"], keyof FeedbackRow> = {
-  structure: "score_structure",
-  specificity: "score_specificity",
-  impact: "score_impact",
-  ownership: "score_ownership",
-  relevance: "score_relevance",
-  length: "score_length",
+  leveling: "s2_leveling",
+  structure: "s2_structure",
+  rigor: "s2_rigor",
+  ownership: "s2_ownership",
+  presence: "s2_presence",
 };
+
+/** Overall on the 1-10 scale; answers scored on the first (1-5) rubric are doubled. */
+const overall10 = (fb: FeedbackRow) => Number(fb.overall) * ((fb.rubric_version ?? 1) >= 2 ? 1 : 2);
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
@@ -24,8 +26,9 @@ export function ProgressPage() {
   const scored = takes.filter((t) => t.feedback[0]);
 
   const dims = useMemo(() => {
-    const recent = scored.slice(0, 10);
-    const earlier = scored.slice(10, 20);
+    const v2 = scored.filter((t) => (t.feedback[0].rubric_version ?? 1) >= 2);
+    const recent = v2.slice(0, 10);
+    const earlier = v2.slice(10, 20);
     return RUBRIC.map((r) => ({
       ...r,
       recent: avg(recent.map((t) => Number(t.feedback[0][COL[r.key]]))),
@@ -37,8 +40,8 @@ export function ProgressPage() {
     () =>
       stories.map((s) => {
         const ts = scored.filter((t) => t.story_id === s.id);
-        const strong = ts.filter((t) => Number(t.feedback[0].overall) >= 4).length;
-        return { story: s, takes: ts.length, best: Math.max(0, ...ts.map((t) => Number(t.feedback[0].overall))), ready: strong >= 3 };
+        const strong = ts.filter((t) => overall10(t.feedback[0]) >= 8).length;
+        return { story: s, takes: ts.length, best: Math.max(0, ...ts.map((t) => overall10(t.feedback[0]))), ready: strong >= 3 };
       }),
     [stories, scored],
   );
@@ -54,13 +57,13 @@ export function ProgressPage() {
       ) : (
         <div className="space-y-6">
           <Card>
-            <p className="eyebrow">Rubric, last 10 answers</p>
-            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            <p className="eyebrow">Rubric, last 10 answers (1 to 10)</p>
+            <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
               {dims.map((d) => (
                 <div key={d.key}>
                   <p className="text-xs text-stone-400">{d.label}</p>
                   <div className="mt-1 flex items-baseline gap-2">
-                    <ScorePill score={d.recent} />
+                    <ScorePill score={d.recent} max={10} />
                     {d.recent != null && d.earlier != null && (
                       <span className={`font-mono text-xs ${d.recent >= d.earlier ? "text-sage-300" : "text-terracotta-300"}`}>
                         {d.recent >= d.earlier ? "+" : ""}
@@ -76,13 +79,13 @@ export function ProgressPage() {
           {storyRows.length > 0 && (
             <Card>
               <p className="eyebrow">Stories</p>
-              <p className="mt-1 text-xs text-stone-500">Interview ready = three answers scored 4.0 or better.</p>
+              <p className="mt-1 text-xs text-stone-500">Interview ready = three answers scored 8 or better out of 10.</p>
               <div className="mt-3 divide-y divide-stone-700/60">
                 {storyRows.map((r) => (
                   <div key={r.story.id} className="flex items-center gap-4 py-2.5 text-sm">
                     <span className="flex-1 text-stone-200">{r.story.title}</span>
                     <span className="font-mono text-xs text-stone-400">{r.takes} takes</span>
-                    <ScorePill score={r.takes ? r.best : null} />
+                    <ScorePill score={r.takes ? r.best : null} max={10} />
                     <span className={`w-24 text-right text-xs ${r.ready ? "text-sage-300" : "text-stone-500"}`}>
                       {r.ready ? "Ready" : "Not yet"}
                     </span>
@@ -112,7 +115,7 @@ function TakeRow({ take, open, onToggle }: { take: TakeWithFeedback; open: boole
   return (
     <div className="py-3">
       <button onClick={onToggle} className="flex w-full cursor-pointer items-center gap-4 text-left">
-        <ScorePill score={Number(fb.overall)} />
+        <ScorePill score={overall10(fb)} max={10} />
         <span className="flex-1 truncate text-sm text-stone-200">
           {take.is_probe && <span className="mr-1 text-brass-300">↳</span>}
           {take.question_text}
@@ -121,6 +124,11 @@ function TakeRow({ take, open, onToggle }: { take: TakeWithFeedback; open: boole
       </button>
       {open && (
         <div className="mt-3 space-y-3 pl-13 text-sm animate-fade">
+          {fb.verdict && (
+            <p className="text-xs text-stone-400">
+              {fb.verdict} · reads as {fb.level_read}
+            </p>
+          )}
           <p className="text-stone-300">{detail.headline}</p>
           <p className="whitespace-pre-line text-stone-400">{take.transcript}</p>
           <p className="text-terracotta-300">Missing: {detail.missing_proof}</p>

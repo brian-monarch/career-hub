@@ -14,11 +14,12 @@ src/
     library/       every base resume version and the resumes / letters used for each role, with the files sent
     search/        discover (scan + paste + fit score), pipeline Kanban, watchlist, preferences
     coach/         mock interview, rubric feedback, progress
-    stories/       hero-story bank in STAR form
+    stories/       story bank in the executive arc, archetype coverage, story builder
   modules/registry.tsx   one entry per module; drives nav and routes
 shared/            schemas shared by the browser and the API (coach rubric, fit score, job-board detection)
 server/            server-only helpers: session check, job-board adapters (Greenhouse, Lever, Ashby, Workday)
 api/coach.ts       scores an interview answer with Claude
+api/story.ts       levels a raw story and drafts it in the executive arc
 api/job-feed.ts    the automated job feed (daily Vercel Cron + "Run now"): clean up, scan, triage, score, release the best 5
 api/company-suggest.ts  weekly: finds companies similar to the watchlist with a scannable job board
 api/jobs-score.ts  extracts a posting's details and scores fit 1-10 against your search preferences
@@ -33,11 +34,17 @@ Each job to be done is its own module sharing one login, one database and one de
 
 ## How the coach works
 
-1. Pick an interviewer persona, a question (library or your own), and optionally the hero story you plan to use and the target role.
-2. Answer by voice (browser speech-to-text, Chrome/Edge/Safari) or by typing. The timer, word count, pace, filler words and the we/I ratio update live.
-3. `api/coach.ts` sends the answer, the rubric, the chosen story and the posting to Claude and gets back typed JSON: six 1-5 scores with evidence, the missing proof point, every "we" that should be "I", a tighter rewrite, and one follow-up probe.
+Every prompt follows `shared/interview-playbook.ts`: what a Director+ loop tests, the executive story arc (headline and stakes, trade-offs, decision and org leverage, quantified outcome, reflection), answer rules, the strategy-case rubric, final-round rules and 8 story archetypes. It is generic; your own story map, habits and limits go in the private Coaching notes card (Story bank) and are sent with your positioning and voice guide.
+
+1. Pick a loop type (recruiter screen, hiring manager, behavioral and conflict, product and data strategy case, cross-functional peer, executive final round) and a question. Library questions are tagged with the archetypes they test, and the coach suggests the stories in your bank tagged for them.
+2. Answer by voice (browser speech-to-text, Chrome/Edge/Safari) or by typing. The timer flags anything past 3:00; word count, pace, filler words and the we/I ratio update live.
+3. `api/coach.ts` returns typed JSON: a verdict (No hire to Strong hire), the level the answer reads at, five 1-10 scores (leveling, structure and conciseness, commercial and data rigor, ownership, executive presence), the 1-2 edits that move it up a verdict, every "we" that should be "I", reflection questions, a spoken rewrite and one follow-up probe.
 4. "Answer the follow-up" turns the probe into the next question, with earlier answers as context.
-5. Every take and its feedback are saved; Progress shows the rubric trend and which stories are interview-ready (three answers at 4.0+).
+5. Every take and its feedback are saved; Progress shows the rubric trend and which stories are interview-ready (three answers at 8+).
+
+## How the story bank works
+
+Stories are kept in the executive arc and tagged with the archetypes they can answer; the Coverage card shows gaps and archetypes without a backup story. "Build from notes" (or "Improve with the coach" on a saved story) sends a brain dump to `api/story.ts`, which says what level it reads at and where it undersells scope, asks up to 3 questions, then drafts the arc, a 2-minute script and the 3 likely follow-ups with defenses. Review the draft and save it.
 
 ## How the library works
 
