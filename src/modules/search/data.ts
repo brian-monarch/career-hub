@@ -3,6 +3,7 @@ import { supabase } from "@/platform/data/supabase";
 import { callApi } from "@/platform/data/api";
 import type { Company, FeedRun, JobMatch, Posting, SearchProfileRow, Stage } from "@/platform/data/types";
 import type { Fit, ScoreResponse, SearchProfile } from "@shared/jobs";
+import { reasonTunesScoring } from "@shared/jobs-util";
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
   if (error) throw new Error(error.message);
@@ -127,8 +128,11 @@ async function recentDismissals() {
     .select("title, company_name, dismiss_reason")
     .not("dismissed_at", "is", null)
     .order("dismissed_at", { ascending: false })
-    .limit(20);
-  return (data ?? []).map((d) => ({ title: (d.title as string) ?? "", company: (d.company_name as string) ?? "", reason: (d.dismiss_reason as string | null) ?? null }));
+    .limit(30);
+  return (data ?? [])
+    .filter((d) => reasonTunesScoring(d.dismiss_reason as string | null))
+    .slice(0, 20)
+    .map((d) => ({ title: (d.title as string) ?? "", company: (d.company_name as string) ?? "", reason: (d.dismiss_reason as string | null) ?? null }));
 }
 
 async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "description">) {
@@ -321,6 +325,21 @@ export function usePromoteMatch() {
       qc.invalidateQueries({ queryKey: ["job_matches"] });
       qc.invalidateQueries({ queryKey: ["postings"] });
       qc.invalidateQueries({ queryKey: ["companies"] });
+    },
+  });
+}
+
+/** Takes back an Add: removes the new Identified posting and puts the role back in the review queue. */
+export function useUndoPromote() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ matchId, postingId }: { matchId: string; postingId: string }) => {
+      unwrap(await supabase.from("job_matches").update({ status: "new", posting_id: null }).eq("id", matchId));
+      unwrap(await supabase.from("postings").delete().eq("id", postingId).eq("stage", "identified"));
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["job_matches"] });
+      qc.invalidateQueries({ queryKey: ["postings"] });
     },
   });
 }

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/platform/data/supabase";
 import type { Fit } from "@shared/jobs";
-import { safeUrl } from "@shared/jobs-util";
+import { safeUrl, UNAVAILABLE_REASON } from "@shared/jobs-util";
 import { Button } from "@/platform/ui/Button";
 import { PageLoading } from "@/platform/ui/ErrorBoundary";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
@@ -24,10 +24,12 @@ import {
   useRescore,
   useRestoreMatch,
   useRunFeed,
+  useUndoPromote,
 } from "./data";
+import { SWIPE_THRESHOLD, useSwipe } from "./useSwipe";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
 
-const DISMISS_REASONS = ["Level", "Comp", "Location", "Domain", "Company", "Not interested"];
+const DISMISS_REASONS = ["Level", "Comp", "Location", "Domain", "Company", "Not interested", UNAVAILABLE_REASON];
 /** Roles not added to the pipeline are cleaned up at this age (see api/job-feed.ts). */
 const MAX_AGE_DAYS = 21;
 const DAY = 86_400_000;
@@ -35,6 +37,7 @@ const MIN_SCORES = [0, 5, 6, 7] as const;
 
 type SortKey = "score" | "age" | "company";
 type View = "queue" | "held" | "dismissed";
+type Added = { matchId: string; postingId: string; title: string };
 
 function readPref<T>(key: string, fallback: T): T {
   try {
@@ -74,6 +77,7 @@ export function DiscoverPage() {
   const [minScore, setMinScoreState] = useState<number>(() => readPref("discover.minScore", 6));
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "score", desc: true });
+  const [added, setAdded] = useState<Added | null>(null);
 
   const setMinScore = (n: number) => {
     setMinScoreState(n);
@@ -162,6 +166,9 @@ export function DiscoverPage() {
         />
       </div>
 
+      {view === "queue" && rows.length > 0 && (
+        <p className="mb-3 text-xs text-stone-500 sm:hidden">Swipe a role right to add it, left to reject it.</p>
+      )}
       {view === "held" && (
         <p className="mb-3 max-w-3xl text-xs text-stone-500">
           Roles found but not in today&apos;s top {profile?.daily_new_limit ?? 5}. They compete for later days&apos; slots until they&apos;re 21 days old. A
@@ -193,7 +200,7 @@ export function DiscoverPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((m) => <MatchRow key={m.id} match={m} />)}
+              {rows.map((m) => <MatchRow key={m.id} match={m} onAdded={setAdded} />)}
             </tbody>
           </table>
           {hiddenLow > 0 && (
@@ -209,7 +216,33 @@ export function DiscoverPage() {
         <PasteCard disabled={!ready} />
         <EmailIntake />
       </div>
+      {added && <UndoAdd added={added} onDone={() => setAdded(null)} />}
     </>
+  );
+}
+
+/** Confirms an Add and offers to take it back for a few seconds, since a swipe is easy to make by accident. */
+function UndoAdd({ added, onDone }: { added: Added; onDone: () => void }) {
+  const undo = useUndoPromote();
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const t = setTimeout(() => done.current(), 8000);
+    return () => clearTimeout(t);
+  }, [added]);
+  return (
+    <div role="status" className="animate-fade fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-lg border border-stone-700 bg-navy-900 px-4 py-3 text-sm shadow-deep">
+      <span className="min-w-0 flex-1 truncate text-stone-200">
+        Added <span className="font-medium">{added.title}</span> to the pipeline
+      </span>
+      <button
+        className="cursor-pointer font-medium text-brass-300 hover:underline disabled:opacity-50"
+        disabled={undo.isPending}
+        onClick={() => undo.mutate({ matchId: added.matchId, postingId: added.postingId }, { onSettled: onDone })}
+      >
+        {undo.isPending ? "Undoing…" : "Undo"}
+      </button>
+    </div>
   );
 }
 
@@ -311,7 +344,7 @@ function sourceSummary(run: FeedRun) {
   return [`${run.companies_scanned} company ${run.companies_scanned === 1 ? "board" : "boards"}`, ...sites].join(", ");
 }
 
-function MatchRow({ match: m }: { match: JobMatch }) {
+function MatchRow({ match: m, onAdded }: { match: JobMatch; onAdded: (a: Added) => void }) {
   // Home links to a role with ?match=<id>: open that row and bring it into view.
   const [params] = useSearchParams();
   const linked = params.get("match") === m.id;
@@ -335,14 +368,37 @@ function MatchRow({ match: m }: { match: JobMatch }) {
   const href = safeUrl(m.url);
   const error = promote.error || rescore.error || dismiss.error;
 
+  const add = () => promote.mutate(m, { onSuccess: (p) => onAdded({ matchId: m.id, postingId: p.id, title: m.title }) });
+  const startReject = () => {
+    setDismissing(true);
+    setOpen(true);
+  };
+  // Swipe right is the row's main action (Add, Queue or Restore); swipe left starts a reject.
+  const swipe = useSwipe({
+    enabled: !promote.isPending,
+    onRight: m.status === "new" ? add : m.status === "held" ? () => releaseNow.mutate(m.id) : m.status === "dismissed" ? () => restore.mutate(m.id) : undefined,
+    onLeft: m.status === "new" ? startReject : undefined,
+  });
+  const reach = Math.min(1, Math.abs(swipe.dx) / SWIPE_THRESHOLD);
+  const swipeColor = swipe.dx > 0 ? "var(--color-sage-400)" : "var(--color-terracotta-400)";
+
   return (
     <Fragment>
       <tr
         ref={rowRef}
-        className={`cursor-pointer border-b border-stone-700/60 transition-colors duration-150 hover:bg-navy-800/50 ${open ? "bg-navy-800/40" : ""} ${
+        className={`cursor-pointer border-b border-stone-700/60 *:touch-pan-y transition-colors duration-150 hover:bg-navy-800/50 ${open ? "bg-navy-800/40" : ""} ${
           m.status === "dismissed" ? "opacity-60" : ""
         }`}
-        onClick={() => setOpen((v) => !v)}
+        // Cells carry touch-pan-y (touch-action skips table rows) so the page scrolls but sideways drags reach us.
+        style={{
+          transform: swipe.dx ? `translateX(${swipe.dx}px)` : undefined,
+          transition: swipe.dragging ? "none" : "transform 180ms ease-out",
+          backgroundColor: swipe.dx ? `color-mix(in srgb, ${swipeColor} ${Math.round(reach * 28)}%, transparent)` : undefined,
+        }}
+        {...swipe.handlers}
+        onClick={() => {
+          if (!swipe.consumeSwipe()) setOpen((v) => !v);
+        }}
       >
         <td className="py-3 pl-4 pr-3 align-top">
           {m.fit_score == null && m.triage_score != null ? (
@@ -392,21 +448,23 @@ function MatchRow({ match: m }: { match: JobMatch }) {
               </Button>
             </div>
           ) : m.status === "new" ? (
-            <div className="flex flex-col items-end gap-1 sm:flex-row sm:justify-end">
-              <Button className="px-2 py-1 text-xs" onClick={() => promote.mutate(m)} disabled={promote.isPending} title="Add to pipeline">
+            <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:justify-end">
+              <Button
+                className={`w-16 px-2 py-1 text-xs ${swipe.dx > 0 ? "ring-2 ring-sage-300" : ""} ${swipe.dx >= SWIPE_THRESHOLD ? "scale-110" : ""}`}
+                onClick={add}
+                disabled={promote.isPending}
+                title="Add to pipeline"
+              >
                 {promote.isPending ? "…" : "Add"}
               </Button>
               <Button
-                variant="ghost"
-                className="px-2 py-1 text-xs"
-                title="Dismiss"
-                aria-label="Dismiss"
-                onClick={() => {
-                  setDismissing(true);
-                  setOpen(true);
-                }}
+                variant="reject"
+                className={`w-16 px-2 py-1 text-xs ${swipe.dx < 0 ? "ring-2 ring-terracotta-300" : ""} ${swipe.dx <= -SWIPE_THRESHOLD ? "scale-110" : ""}`}
+                title="Reject and say why"
+                aria-expanded={dismissing}
+                onClick={startReject}
               >
-                ✕
+                Reject
               </Button>
             </div>
           ) : (
@@ -420,7 +478,7 @@ function MatchRow({ match: m }: { match: JobMatch }) {
             <div className="animate-fade space-y-4">
               {dismissing && m.status === "new" && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-stone-400">Why pass? It tunes future scores.</span>
+                  <span className="text-xs text-stone-400">Why reject? It tunes future scores.</span>
                   {DISMISS_REASONS.map((r) => (
                     <Button key={r} variant="secondary" className="px-2 py-1 text-xs" onClick={() => dismiss.mutate({ id: m.id, reason: r })}>
                       {r}

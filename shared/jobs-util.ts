@@ -83,3 +83,11 @@ export function employerMatches(employer: string | null | undefined, company: st
   if (!e || !c) return false;
   return e === c || e.startsWith(`${c} `) || c.startsWith(`${e} `);
 }
+
+/** Dismiss reason for a posting that was taken down. It says nothing about his taste. */
+export const UNAVAILABLE_REASON = "No longer available";
+
+/** Whether a dismissal should teach scoring about his taste. */
+export function reasonTunesScoring(reason: string | null | undefined) {
+  return reason !== UNAVAILABLE_REASON;
+}
