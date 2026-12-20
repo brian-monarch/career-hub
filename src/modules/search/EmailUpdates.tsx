@@ -208,7 +208,8 @@ export function GmailSyncCard() {
       <p className="mt-2 max-w-2xl text-sm text-stone-400">
         A small script in your own Google account checks Gmail every hour for application confirmations, interview requests,
         rejections and offers, and sends only those to Career Hub. Claude reads each one and updates the matching role on
-        your Pipeline. Career Hub keeps the sender, subject and a one-line summary, never the email itself.
+        your Pipeline. Career Hub keeps the sender, subject and a one-line summary, never the email itself. The same script
+        emails you a short Career Hub summary around noon each day: new roles, your pipeline by stage, and what needs action.
       </p>
 
       {on && !script && (
@@ -240,7 +241,7 @@ export function GmailSyncCard() {
               (signed in to the Gmail you job hunt from), replace everything in Code.gs with it, and save.
             </li>
             <li>Choose <span className="font-mono">setup</span> in the function menu, press Run, and allow access. Google may warn the app is unverified: it&apos;s your own script, so choose Advanced, then Go to it.</li>
-            <li>The first run looks back 45 days. Then it runs every hour. Results show at the top of your Pipeline.</li>
+            <li>The first run looks back 45 days. Then it runs every hour, and the daily summary arrives around noon with a &quot;Career Hub&quot; label. Results show at the top of your Pipeline.</li>
           </ol>
           <div className="flex items-center gap-3">
             <Button onClick={copy}>{copied ? "Copied" : "Copy script"}</Button>

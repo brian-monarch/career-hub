@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { adminClient } from "../server/admin.js";
 import { badRequest, json } from "../server/http.js";
+import { profileForSyncToken } from "../server/syncToken.js";
 import { decide, EMAIL_KINDS, type PipelineStage } from "../shared/emailStatus.js";
 
 export const config = { maxDuration: 120 };
@@ -55,8 +55,6 @@ Kinds:
 Job alerts, "jobs you may like", "apply now", newsletters and marketing are never job-search updates: set is_job_search false.
 Match to a pipeline role only on the hiring company (allow brand vs legal name, e.g. "Versant" = "Versant Media"); never guess.`;
 
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
-
 /**
  * Receives recent job-search email from the Gmail sync script (scripts/gmail-sync.gs) running in the
  * user's own Google account. Auth: the user's personal sync token (Bearer), made on the Preferences page.
@@ -65,19 +63,12 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
  * Only sender, subject and a one-line summary are kept; email bodies are never stored.
  */
 export async function POST(request: Request): Promise<Response> {
-  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  if (!token || token.length < 32) return json(401, { error: "Missing sync token." });
   if (!process.env.ANTHROPIC_API_KEY) return json(500, { error: "ANTHROPIC_API_KEY is not set on this deploy." });
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
 
-  const { data: profile, error: profErr } = await db
-    .from("search_profile")
-    .select("user_id, email_auto_apply")
-    .eq("email_sync_token_hash", hash(token))
-    .maybeSingle();
-  if (profErr) return json(500, { error: profErr.message });
-  if (!profile) return json(401, { error: "Unknown sync token. Make a new one on the Preferences page." });
+  const profile = await profileForSyncToken(db, request, "user_id, email_auto_apply");
+  if (profile instanceof Response) return profile;
   const userId = profile.user_id as string;
 
   const parsed = RequestSchema.safeParse(await request.json().catch(() => null));
