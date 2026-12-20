@@ -27,6 +27,24 @@ export const TailorRequestSchema = z.object({
     .string()
     .max(LIMITS.instructions, `"Anything to emphasize" is over ${LIMITS.instructions.toLocaleString()} characters. Shorten it.`)
     .nullish(),
+  /** How he writes. Trimmed to fit; tailoring still works without it. */
+  voice: z
+    .object({
+      guide: context(LIMITS.voiceGuide),
+      samples: context(LIMITS.voiceSamples),
+    })
+    .nullish(),
+  /** Present when revising an earlier version from his feedback. */
+  revise: z
+    .object({
+      previous: z.string().min(50, "That version has no text to revise.").max(LIMITS.baseResume, "That version is too long to revise."),
+      feedback: z
+        .string()
+        .trim()
+        .min(5, "Say what's wrong or what to change.")
+        .max(LIMITS.feedback, `Feedback is over ${LIMITS.feedback.toLocaleString()} characters. Shorten it.`),
+    })
+    .nullish(),
 });
 export type TailorRequest = z.infer<typeof TailorRequestSchema>;
 
@@ -40,6 +58,19 @@ export const TailoredResumeSchema = z.object({
     .array(z.string())
     .describe("Important terms from the posting that the base resume gives no honest basis for. He decides whether he has real experience to add."),
   questions: z.array(z.string()).describe("Up to 3 questions where a real number or detail from him would make the resume stronger. Empty if none."),
+  feedback_applied: z
+    .array(z.string())
+    .describe("Only when revising: one short note per point of his feedback, saying what you changed for it. Empty for a first draft."),
+  voice_stretch: z
+    .array(z.string())
+    .describe(
+      "Up to 4 lines where you pushed past how he normally writes (stronger verb, outcome first, a tighter claim). Quote the line, then say why in a few words, so he can keep or undo it. Empty if none.",
+    ),
+  voice_rule: z
+    .string()
+    .describe(
+      "Only when revising: if his feedback is a general preference about his voice (not specific to this posting), restate it as one short rule for all future documents. Empty string otherwise.",
+    ),
 });
 export type TailoredResume = z.infer<typeof TailoredResumeSchema>;
 
@@ -47,6 +78,19 @@ export const CoverLetterSchema = z.object({
   letter: z.string().describe("The cover letter in plain paragraphs, 250-350 words, ready to paste. No placeholders except [Hiring Manager] when no name is known."),
   angle: z.string().describe("One sentence: the angle the letter takes and why it suits this role."),
   questions: z.array(z.string()).describe("Up to 3 facts he should confirm or add before sending. Empty if none."),
+  feedback_applied: z
+    .array(z.string())
+    .describe("Only when revising: one short note per point of his feedback, saying what you changed for it. Empty for a first draft."),
+  voice_stretch: z
+    .array(z.string())
+    .describe(
+      "Up to 4 lines where you pushed past how he normally writes (stronger verb, outcome first, a tighter claim). Quote the line, then say why in a few words, so he can keep or undo it. Empty if none.",
+    ),
+  voice_rule: z
+    .string()
+    .describe(
+      "Only when revising: if his feedback is a general preference about his voice (not specific to this posting), restate it as one short rule for all future documents. Empty string otherwise.",
+    ),
 });
 export type CoverLetter = z.infer<typeof CoverLetterSchema>;
 

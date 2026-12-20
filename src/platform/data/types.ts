@@ -132,6 +132,9 @@ export type SearchProfileRow = {
   daily_new_limit?: number;
   /** Lowest fit score a role needs to be released. */
   release_min_score?: number;
+  /** How he writes: guide + excerpts of his own writing, sent with every tailoring request. */
+  voice_guide?: string | null;
+  voice_samples?: string | null;
 };
 
 export type FeedRun = {
