@@ -8,11 +8,14 @@ import { Button } from "@/platform/ui/Button";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
 import { supabase } from "@/platform/data/supabase";
 import { callApi } from "@/platform/data/api";
-import type { Posting } from "@/platform/data/types";
+import type { Posting, SearchProfileRow } from "@/platform/data/types";
 import { usePostings, useProfile } from "@/modules/search/data";
 import { currentBase, useDocs, type Doc } from "@/modules/library/data";
 import { exportDoc, type ExportFormat } from "@/modules/library/export";
 import { VoiceCard } from "./VoiceCard";
+import { PositioningCard } from "./PositioningCard";
+import { ReviewCard, ReviewResult, reviewContext, runReview } from "./Review";
+import type { Review } from "@shared/review";
 import { addRule, useSaveVoice } from "./voice";
 
 type Kind = "resume" | "cover_letter";
@@ -79,6 +82,7 @@ export function ApplyPage() {
         headline: profile?.headline ?? null,
         instructions: instructions || null,
         voice: profile?.voice_guide || profile?.voice_samples ? { guide: profile.voice_guide ?? null, samples: profile.voice_samples ?? null } : null,
+        positioning: profile?.positioning ?? null,
         revise: parent ? { previous: parent.content, feedback } : null,
         posting: {
           company: posting.companies?.name ?? "",
@@ -173,6 +177,8 @@ export function ApplyPage() {
             {generate.error && <p className="mt-3 text-sm text-terracotta-300">{(generate.error as Error).message}</p>}
           </Card>
 
+          <PositioningCard profile={profile} />
+
           <VoiceCard profile={profile} />
 
           <Card>
@@ -196,6 +202,8 @@ export function ApplyPage() {
               </p>
             )}
           </Card>
+
+          <ReviewCard profile={profile} baseResume={base?.content} />
         </div>
 
         <div className="space-y-4">
@@ -218,6 +226,7 @@ export function ApplyPage() {
                 version={versionOf.get(d.id) ?? 1}
                 parentVersion={d.parent_id ? versionOf.get(d.parent_id) : undefined}
                 voiceGuide={profile?.voice_guide ?? null}
+                profile={profile}
                 baseText={base?.content ?? null}
                 revising={pending?.parent?.id === d.id}
                 busy={generate.isPending}
@@ -238,6 +247,7 @@ function DocCard({
   version,
   parentVersion,
   voiceGuide,
+  profile,
   baseText,
   revising,
   busy,
@@ -248,6 +258,7 @@ function DocCard({
   version: number;
   parentVersion?: number;
   voiceGuide: string | null;
+  profile: SearchProfileRow | null | undefined;
   baseText: string | null;
   revising: boolean;
   busy: boolean;
@@ -271,7 +282,22 @@ function DocCard({
       setMaking(null);
     }
   }
-  const detail = doc.detail as (TailoredResume & CoverLetter) | null;
+  const detail = doc.detail as (TailoredResume & CoverLetter & { review?: Review }) | null;
+  const qc = useQueryClient();
+  const review = useMutation({
+    mutationFn: async () => {
+      const res = await runReview({
+        kind: doc.kind === "cover_letter" ? "cover_letter" : "resume",
+        text: doc.content ?? "",
+        ...reviewContext(profile, baseText),
+        posting: { company: posting.companies?.name ?? "", title: posting.title, description: posting.description },
+      });
+      // Kept with the version, so the review is still there next time.
+      const { error } = await supabase.from("documents").update({ detail: { ...(detail ?? {}), review: res.result } }).eq("id", doc.id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["documents"] }),
+  });
   const slug = `${posting.companies?.name ?? "role"}-${doc.kind}-v${version}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const rule = detail?.voice_rule?.trim();
   const ruleSaved = Boolean(rule && voiceGuide?.includes(rule));
@@ -288,6 +314,9 @@ function DocCard({
         </button>
         <Button variant="secondary" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => { setOpen(true); setGiving((v) => !v); }}>
           {revising ? "Revising… (about a minute)" : "Give feedback"}
+        </Button>
+        <Button variant="secondary" className="px-3 py-1.5 text-xs" disabled={review.isPending || !doc.content} onClick={() => { setOpen(true); review.mutate(); }}>
+          {review.isPending ? "Reviewing…" : detail?.review ? "Review again" : "Review"}
         </Button>
         <Button
           variant="secondary"
@@ -322,6 +351,7 @@ function DocCard({
         </span>
       </div>
       {exportErr && <p className="mt-2 text-xs text-terracotta-300">{exportErr}</p>}
+      {review.error && <p className="mt-2 text-xs text-terracotta-300">{(review.error as Error).message}</p>}
       {open && (
         <div className="mt-4 space-y-4">
           {giving && !revising && (
@@ -394,7 +424,16 @@ function DocCard({
               {saveVoice.error && <p className="w-full text-xs text-terracotta-300">{(saveVoice.error as Error).message}</p>}
             </div>
           ) : null}
+          {detail?.review && (
+            <details className="rounded-md border border-stone-700 p-3" open>
+              <summary className="cursor-pointer text-sm font-medium text-stone-200">Hiring manager review</summary>
+              <div className="mt-3">
+                <ReviewResult review={detail.review} />
+              </div>
+            </details>
+          )}
           {detail?.angle && <p className="text-sm text-stone-400">{detail.angle}</p>}
+          {detail?.referral_note ? <ReferralNote text={detail.referral_note} /> : null}
           {detail?.changes?.length ? (
             <div>
               <p className="eyebrow">What changed</p>
@@ -488,5 +527,28 @@ function PasteVersion({ hasFiles, onSave }: { hasFiles: boolean; onSave: (kind: 
       </div>
       {error && <p className="mt-2 text-xs text-terracotta-300">{error}</p>}
     </Card>
+  );
+}
+
+/** Three bullets a contact can forward to the hiring manager. */
+function ReferralNote({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="rounded-md border border-sage-600/60 p-3">
+      <div className="flex items-center justify-between">
+        <p className="eyebrow">Referral note, for a contact to forward</p>
+        <button
+          className="cursor-pointer text-xs text-stone-400 hover:text-stone-200"
+          onClick={async () => {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <p className="mt-1.5 whitespace-pre-wrap text-sm text-stone-300">{text}</p>
+    </div>
   );
 }
