@@ -47,7 +47,7 @@ function buildPrompt({ profile: p, posting, dismissals }: ScoreRequest): string 
     .filter(Boolean)
     .join("\n");
   const dismissed = dismissals?.length
-    ? `\n\n<recently_dismissed>\nRoles he passed on, with his reason. Score similar roles lower for the same reason.\n${dismissals
+    ? `\n\n<recently_dismissed>\nRoles he passed on, with his reason. Score similar roles lower for the same reason. "Too senior" means aim lower than that role's level (it is above what he is qualified for); "Too junior" means aim higher. "Missing skill: X" means mark down roles that require X as a core qualification, without marking down the whole domain. A bare "Level" (older entries) means the level was wrong in an unstated direction.\n${dismissals
         .map((d) => `- ${d.title} at ${d.company}: ${d.reason ?? "no reason"}`)
         .join("\n")}\n</recently_dismissed>`
     : "";
