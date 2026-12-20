@@ -11,6 +11,7 @@ import { callApi } from "@/platform/data/api";
 import type { Posting } from "@/platform/data/types";
 import { usePostings, useProfile } from "@/modules/search/data";
 import { currentBase, useDocs, type Doc } from "@/modules/library/data";
+import { exportDoc, type ExportFormat } from "@/modules/library/export";
 import { VoiceCard } from "./VoiceCard";
 import { addRule, useSaveVoice } from "./voice";
 
@@ -217,6 +218,7 @@ export function ApplyPage() {
                 version={versionOf.get(d.id) ?? 1}
                 parentVersion={d.parent_id ? versionOf.get(d.parent_id) : undefined}
                 voiceGuide={profile?.voice_guide ?? null}
+                baseText={base?.content ?? null}
                 revising={pending?.parent?.id === d.id}
                 busy={generate.isPending}
                 onRevise={(feedback) => generate.mutate({ kind: d.kind as Kind, parent: d, feedback })}
@@ -236,6 +238,7 @@ function DocCard({
   version,
   parentVersion,
   voiceGuide,
+  baseText,
   revising,
   busy,
   onRevise,
@@ -245,6 +248,7 @@ function DocCard({
   version: number;
   parentVersion?: number;
   voiceGuide: string | null;
+  baseText: string | null;
   revising: boolean;
   busy: boolean;
   onRevise: (feedback: string) => void;
@@ -254,6 +258,19 @@ function DocCard({
   const [giving, setGiving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const saveVoice = useSaveVoice();
+  const [making, setMaking] = useState<ExportFormat | null>(null);
+  const [exportErr, setExportErr] = useState<string | null>(null);
+  async function make(format: ExportFormat) {
+    setMaking(format);
+    setExportErr(null);
+    try {
+      await exportDoc(doc, format, { baseText, version });
+    } catch (e) {
+      setExportErr(`Couldn't build the ${format.toUpperCase()}: ${(e as Error).message}`);
+    } finally {
+      setMaking(null);
+    }
+  }
   const detail = doc.detail as (TailoredResume & CoverLetter) | null;
   const slug = `${posting.companies?.name ?? "role"}-${doc.kind}-v${version}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const rule = detail?.voice_rule?.trim();
@@ -283,8 +300,28 @@ function DocCard({
         >
           {copied ? "Copied" : "Copy"}
         </Button>
-        <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => download(`${slug}.md`, doc.content ?? "")}>Download</Button>
+        <span className="inline-flex overflow-hidden rounded-md border border-stone-700 text-xs">
+          {(["docx", "pdf"] as const).map((f) => (
+            <button
+              key={f}
+              className="cursor-pointer border-l border-stone-700 px-2.5 py-1.5 font-mono uppercase text-stone-200 first:border-l-0 hover:bg-navy-800 disabled:opacity-50"
+              disabled={making !== null}
+              onClick={() => make(f)}
+              title={`Download v${version} as ${f.toUpperCase()}`}
+            >
+              {making === f ? "…" : `${f} ↓`}
+            </button>
+          ))}
+          <button
+            className="cursor-pointer border-l border-stone-700 px-2.5 py-1.5 font-mono text-stone-400 hover:bg-navy-800"
+            onClick={() => download(`${slug}.md`, doc.content ?? "")}
+            title="Download the text as Markdown"
+          >
+            MD
+          </button>
+        </span>
       </div>
+      {exportErr && <p className="mt-2 text-xs text-terracotta-300">{exportErr}</p>}
       {open && (
         <div className="mt-4 space-y-4">
           {giving && !revising && (
