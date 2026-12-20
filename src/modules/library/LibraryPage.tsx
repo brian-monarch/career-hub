@@ -19,6 +19,7 @@ import {
   type DocGroup,
   type DocKind,
 } from "./data";
+import { exportDoc, type ExportFormat } from "./export";
 
 const fmtDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -86,7 +87,7 @@ export function LibraryPage() {
                 <Empty title="No base resume yet">Add your resume file and paste its text, so tailoring can start from it.</Empty>
               ) : (
                 <div className="space-y-3">
-                  {baseGroups.map((g) => <DocItem key={g.key} group={g} currentId={current?.id} />)}
+                  {baseGroups.map((g) => <DocItem key={g.key} group={g} currentId={current?.id} baseText={current?.content} />)}
                 </div>
               )}
             </section>
@@ -128,7 +129,7 @@ export function LibraryPage() {
                       </div>
                     </div>
                     <div className="mt-4 space-y-3">
-                      {b.groups.map((g) => <DocItem key={g.key} group={g} />)}
+                      {b.groups.map((g) => <DocItem key={g.key} group={g} baseText={current?.content} />)}
                     </div>
                   </Card>
                 ))}
@@ -141,7 +142,7 @@ export function LibraryPage() {
   );
 }
 
-function DocItem({ group, currentId }: { group: DocGroup; currentId?: string }) {
+function DocItem({ group, currentId, baseText }: { group: DocGroup; currentId?: string; baseText?: string | null }) {
   const { head, docs } = group;
   const ids = docs.map((d) => d.id);
   const update = useUpdateDocs();
@@ -158,6 +159,23 @@ function DocItem({ group, currentId }: { group: DocGroup; currentId?: string }) 
   const text = docs.find((d) => d.content)?.content ?? null;
   const sent = docs.find((d) => d.sent_at)?.sent_at ?? null;
   const err = fileErr ?? (update.error || makeCurrent.error || del.error)?.message;
+
+  // Formats with no saved file are built from the text, in the same style as the resume files.
+  const textDoc = docs.find((d) => d.content);
+  const missing = (["docx", "pdf"] as const).filter((f) => textDoc && !files.some((d) => fileExt(d) === f));
+  const [making, setMaking] = useState<ExportFormat | null>(null);
+  async function make(format: ExportFormat) {
+    if (!textDoc) return;
+    setFileErr(null);
+    setMaking(format);
+    try {
+      await exportDoc(textDoc, format, { baseText });
+    } catch (e) {
+      setFileErr(`Couldn't build the ${format.toUpperCase()}: ${(e as Error).message}`);
+    } finally {
+      setMaking(null);
+    }
+  }
 
   async function open(d: Doc, download: boolean) {
     setFileErr(null);
@@ -191,6 +209,17 @@ function DocItem({ group, currentId }: { group: DocGroup; currentId?: string }) 
                 {fileExt(d)} ↓
               </button>
             </span>
+          ))}
+          {missing.map((f) => (
+            <button
+              key={f}
+              className="cursor-pointer rounded-md border border-stone-700 px-2.5 py-1.5 font-mono text-xs uppercase text-stone-200 hover:bg-navy-800 disabled:opacity-50"
+              disabled={making !== null}
+              onClick={() => make(f)}
+              title={`Download as ${f.toUpperCase()}, built from this version's text`}
+            >
+              {making === f ? "…" : `${f} ↓`}
+            </button>
           ))}
           {text && (
             <>
