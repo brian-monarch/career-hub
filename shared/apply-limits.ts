@@ -13,5 +13,7 @@ export const LIMITS = {
   fitNotes: 8000,
   voiceGuide: 12000,
   voiceSamples: 30000,
+  positioning: 12000,
+  reviewText: 40000,
   feedback: 4000,
 } as const;

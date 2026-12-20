@@ -135,6 +135,8 @@ export type SearchProfileRow = {
   /** How he writes: guide + excerpts of his own writing, sent with every tailoring request. */
   voice_guide?: string | null;
   voice_samples?: string | null;
+  /** His lane, spike, signature proof points, risks to answer and wording limits. Sent with every draft and review. */
+  positioning?: string | null;
 };
 
 export type FeedRun = {

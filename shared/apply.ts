@@ -34,6 +34,8 @@ export const TailorRequestSchema = z.object({
       samples: context(LIMITS.voiceSamples),
     })
     .nullish(),
+  /** His lane, spike, proof points and limits (search_profile.positioning). Trimmed to fit. */
+  positioning: context(LIMITS.positioning),
   /** Present when revising an earlier version from his feedback. */
   revise: z
     .object({
@@ -76,7 +78,10 @@ export type TailoredResume = z.infer<typeof TailoredResumeSchema>;
 
 export const CoverLetterSchema = z.object({
   letter: z.string().describe("The cover letter in plain paragraphs, 250-350 words, ready to paste. No placeholders except [Hiring Manager] when no name is known."),
-  angle: z.string().describe("One sentence: the angle the letter takes and why it suits this role."),
+  angle: z.string().describe("One sentence: the problem this role exists to solve and the angle the letter takes on it."),
+  referral_note: z
+    .string()
+    .describe("3 bullets (one per line, starting with '- ') a contact could forward to the hiring manager: why he fits this role, each with a number. Under 90 words, no greeting."),
   questions: z.array(z.string()).describe("Up to 3 facts he should confirm or add before sending. Empty if none."),
   feedback_applied: z
     .array(z.string())
