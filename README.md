@@ -24,6 +24,7 @@ api/company-suggest.ts  weekly: finds companies similar to the watchlist with a 
 api/jobs-score.ts  extracts a posting's details and scores fit 1-10 against your search preferences
 api/tailor.ts      tailors the base resume or writes a cover letter for a pipeline role (facts from the base resume only)
 api/inbound-email.ts  receives forwarded job alert emails (via workers/email-ingest.js on Cloudflare) and adds the jobs to Discover
+api/daily-digest.ts   builds the daily summary email the Gmail sync script sends (shared/digest.ts)
 api/email-status.ts   receives job-search mail from the Gmail sync script (shared/gmailSyncScript.ts) and updates the Pipeline
 supabase/migrations/   SQL schema (all v1 tables, RLS on every table)
 ```
@@ -75,6 +76,10 @@ Preferences > **Gmail status sync** makes a Google Apps Script with your own pri
 4. The Pipeline page shows suggestions and the last two weeks of moves at the top, and each role's drawer lists its emails. Dragging a card or picking a stage by hand always works, and a manual move made after the email arrived is never overwritten.
 
 Career Hub stores the sender, subject and a one-line summary, never the email body.
+
+### Daily summary email
+
+The same script has a daily trigger (`sendDailyEmail`, around noon in the script's time zone). It calls `api/daily-digest.ts` with the sync key and sends the result to you from your own Gmail, labeled **Career Hub**, with a steady subject (`Career Hub daily · <date> · N new roles, N actions`) so a filter or assistant can pick it up. It lists roles released to Discover in the last day, active Pipeline counts by stage, and what needs action: offers, interviews in the next 7 days, follow-ups due, Gmail suggestions waiting, and roles with no move in 10+ days. The text lives in `shared/digest.ts`. Scripts made before this existed: paste the new script and run `setupDailyEmail` once.
 
 ## Setup
 

@@ -1,28 +1,68 @@
+import { DIGEST_LABEL } from "./digest.js";
 import { GMAIL_QUERY } from "./emailStatus.js";
 
 /**
  * The Google Apps Script each user pastes into script.google.com (their own Google account).
- * It searches their Gmail for job-search mail every hour and sends new messages to Career Hub.
+ * It searches their Gmail for job-search mail every hour and sends new messages to Career Hub,
+ * and once a day, around noon their time, emails them the Career Hub daily summary from their own Gmail.
  * Nothing in Career Hub can read their mailbox; it only sees what this script sends.
  * The app fills in the URL and the user's sync token (Preferences > Gmail status sync).
  */
 export function gmailSyncScript(appUrl: string, token: string): string {
   return `// Career Hub: Gmail job status sync
 // Paste into a new project at https://script.google.com, save, pick "setup" in the toolbar and press Run.
-// It runs every hour after that. To stop it: Triggers (clock icon) > delete, or delete this project.
+// It syncs every hour, and emails you the Career Hub daily summary around noon.
+// To stop either one: Triggers (clock icon) > delete it, or delete this project.
 
 const APP_URL = ${JSON.stringify(appUrl)};
 const TOKEN = ${JSON.stringify(token)};
 const QUERY = ${JSON.stringify(GMAIL_QUERY)};
 const FIRST_RUN_DAYS = 45; // how far back the first run looks
+const DAILY_EMAIL_HOUR = 12; // noon, in this project's time zone (Project Settings)
+const DAILY_EMAIL_LABEL = ${JSON.stringify(DIGEST_LABEL)};
 
-/** Run once: asks for permission, installs the hourly trigger, and syncs now. */
+/** Run once: asks for permission, installs the hourly sync and the daily email, and syncs now. */
 function setup() {
   ScriptApp.getProjectTriggers()
     .filter((t) => t.getHandlerFunction() === "syncJobEmail")
     .forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger("syncJobEmail").timeBased().everyHours(1).create();
+  setupDailyEmail();
   syncJobEmail();
+}
+
+/** Installs (or reinstalls) only the daily email, around noon. Safe to run again. */
+function setupDailyEmail() {
+  ScriptApp.getProjectTriggers()
+    .filter((t) => t.getHandlerFunction() === "sendDailyEmail")
+    .forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger("sendDailyEmail").timeBased().everyDays(1).atHour(DAILY_EMAIL_HOUR).nearMinute(0).create();
+}
+
+/** Emails you the Career Hub daily summary from your own Gmail, labeled "Career Hub". Run it by hand to preview. */
+function sendDailyEmail() {
+  const tz = Session.getScriptTimeZone();
+  const res = UrlFetchApp.fetch(APP_URL + "/api/daily-digest?tz=" + encodeURIComponent(tz), {
+    headers: { Authorization: "Bearer " + TOKEN },
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() !== 200) {
+    throw new Error("Career Hub daily email failed (" + res.getResponseCode() + "): " + res.getContentText().slice(0, 300));
+  }
+  const digest = JSON.parse(res.getContentText());
+  const me = Session.getEffectiveUser().getEmail();
+  GmailApp.sendEmail(me, digest.subject, digest.text, { htmlBody: digest.html, name: "Career Hub" });
+
+  const label = GmailApp.getUserLabelByName(DAILY_EMAIL_LABEL) || GmailApp.createLabel(DAILY_EMAIL_LABEL);
+  for (let i = 0; i < 5; i++) {
+    Utilities.sleep(2000); // the sent message takes a moment to show up in search
+    const threads = GmailApp.search('from:me to:me subject:"' + digest.subject.replace(/"/g, "") + '" newer_than:1d', 0, 1);
+    if (threads.length) {
+      threads[0].addLabel(label);
+      break;
+    }
+  }
+  console.log("Sent: " + digest.subject);
 }
 
 /** Sends job-search mail received since the last run (with an hour of overlap; Career Hub skips repeats). */
