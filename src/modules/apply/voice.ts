@@ -12,7 +12,7 @@ async function userId() {
 export function useSaveVoice() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { voice_guide?: string | null; voice_samples?: string | null; positioning?: string | null }) => {
+    mutationFn: async (v: { voice_guide?: string | null; voice_samples?: string | null; positioning?: string | null; coach_notes?: string | null }) => {
       const { error } = await supabase.from("search_profile").upsert({ user_id: await userId(), ...v });
       if (error) throw new Error(error.message);
     },

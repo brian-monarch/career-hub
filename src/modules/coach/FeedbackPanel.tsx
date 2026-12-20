@@ -4,6 +4,13 @@ import type { CoachResponse } from "@shared/coach";
 import { Button } from "@/platform/ui/Button";
 import { Card, ScorePill } from "@/platform/ui/primitives";
 
+const VERDICT_TONE: Record<string, string> = {
+  "Strong hire": "border-sage-500 text-sage-200",
+  Hire: "border-sage-700 text-sage-300",
+  "Lean no": "border-brass-300/60 text-brass-300",
+  "No hire": "border-terracotta-600 text-terracotta-300",
+};
+
 export function FeedbackPanel({ result, onProbe }: { result: CoachResponse; onProbe: () => void }) {
   const f = result.feedback;
   const [showRewrite, setShowRewrite] = useState(false);
@@ -15,10 +22,16 @@ export function FeedbackPanel({ result, onProbe }: { result: CoachResponse; onPr
         <div className="flex items-start gap-4">
           <div className="text-center">
             <p className="font-mono text-3xl font-semibold text-stone-100">{result.overall.toFixed(1)}</p>
-            <p className="eyebrow mt-0.5">of 5</p>
+            <p className="eyebrow mt-0.5">of 10</p>
           </div>
           <div className="flex-1">
-            <p className="text-stone-100">{f.headline}</p>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className={`rounded border px-2 py-0.5 ${VERDICT_TONE[f.verdict] ?? ""}`}>{f.verdict}</span>
+              <span className={`rounded border px-2 py-0.5 ${f.level_read === "Director+" ? "border-sage-600 text-sage-300" : "border-terracotta-600 text-terracotta-300"}`}>
+                Reads as {f.level_read}
+              </span>
+            </div>
+            <p className="mt-2 text-stone-100">{f.headline}</p>
             <p className="mt-1 text-sm text-stone-400">
               Weakest: <span className="text-terracotta-300">{weakest.label}</span>
             </p>
@@ -29,12 +42,29 @@ export function FeedbackPanel({ result, onProbe }: { result: CoachResponse; onPr
           {RUBRIC.map((r) => (
             <div key={r.key} className="flex gap-4 py-2.5">
               <div className="w-36 shrink-0 text-sm text-stone-300">{r.label}</div>
-              <ScorePill score={f.scores[r.key].score} />
+              <ScorePill score={f.scores[r.key].score} max={10} />
               <p className="flex-1 text-sm text-stone-400">{f.scores[r.key].evidence}</p>
             </div>
           ))}
         </div>
       </Card>
+
+      {(f.edits.length > 0 || f.level_gap) && (
+        <Card className="border-brass-300/40">
+          <p className="eyebrow text-brass-300">Edits that move it up a verdict</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-stone-200 marker:text-brass-300">
+            {f.edits.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ol>
+          {f.level_gap && (
+            <p className="mt-3 text-sm text-stone-400">
+              <span className="text-terracotta-300">Down-level risk: </span>
+              {f.level_gap}
+            </p>
+          )}
+        </Card>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="border-terracotta-600/60">
@@ -96,7 +126,7 @@ export function FeedbackPanel({ result, onProbe }: { result: CoachResponse; onPr
 
       <Card>
         <button className="eyebrow cursor-pointer hover:text-stone-200" onClick={() => setShowRewrite((v) => !v)}>
-          {showRewrite ? "−" : "+"} Tighter version
+          {showRewrite ? "−" : "+"} Tighter spoken version
         </button>
         {showRewrite && <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-stone-200">{f.rewrite}</p>}
       </Card>

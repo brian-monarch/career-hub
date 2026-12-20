@@ -8,6 +8,13 @@ export type Story = {
   result: string | null;
   metrics: string | null;
   my_decision: string | null;
+  headline: string | null;
+  tradeoffs: string | null;
+  reflection: string | null;
+  archetypes: string[];
+  script: string | null;
+  probes: { probe: string; defense: string[] }[] | null;
+  level_read: string | null;
   tags: string[];
   created_at: string;
   updated_at: string;
@@ -40,6 +47,14 @@ export type FeedbackRow = {
   score_ownership: number | null;
   score_relevance: number | null;
   score_length: number | null;
+  rubric_version: number | null;
+  s2_leveling: number | null;
+  s2_structure: number | null;
+  s2_rigor: number | null;
+  s2_ownership: number | null;
+  s2_presence: number | null;
+  verdict: string | null;
+  level_read: string | null;
   detail: unknown;
   model: string | null;
   created_at: string;
@@ -137,6 +152,7 @@ export type SearchProfileRow = {
   voice_samples?: string | null;
   /** His lane, spike, signature proof points, risks to answer and wording limits. Sent with every draft and review. */
   positioning?: string | null;
+  coach_notes?: string | null;
 };
 
 export type FeedRun = {
