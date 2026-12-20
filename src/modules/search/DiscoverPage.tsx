@@ -29,7 +29,8 @@ import {
 import { SWIPE_THRESHOLD, useSwipe } from "./useSwipe";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
 
-const DISMISS_REASONS = ["Level", "Comp", "Location", "Domain", "Company", "Not interested", UNAVAILABLE_REASON];
+const DISMISS_REASONS = ["Too senior", "Too junior", "Comp", "Location", "Domain", "Company", "Not interested", UNAVAILABLE_REASON];
+const MISSING_SKILL = "Missing skill";
 /** Roles not added to the pipeline are cleaned up at this age (see api/job-feed.ts). */
 const MAX_AGE_DAYS = 21;
 const DAY = 86_400_000;
@@ -354,6 +355,7 @@ function MatchRow({ match: m, onAdded }: { match: JobMatch; onAdded: (a: Added) 
     if (linked) rowRef.current?.scrollIntoView({ block: "center" });
   }, [linked]);
   const [dismissing, setDismissing] = useState(false);
+  const [skillNote, setSkillNote] = useState<string | null>(null);
   const promote = usePromoteMatch();
   const dismiss = useDismissMatch();
   const restore = useRestoreMatch();
@@ -484,7 +486,43 @@ function MatchRow({ match: m, onAdded }: { match: JobMatch; onAdded: (a: Added) 
                       {r}
                     </Button>
                   ))}
-                  <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setDismissing(false)}>Cancel</Button>
+                  {skillNote == null ? (
+                    <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => setSkillNote("")}>
+                      {MISSING_SKILL}
+                    </Button>
+                  ) : (
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const note = skillNote.trim().slice(0, 60);
+                        dismiss.mutate({ id: m.id, reason: note ? `${MISSING_SKILL}: ${note}` : MISSING_SKILL });
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        className="field w-40 py-1 text-xs"
+                        placeholder="Which skill? e.g. MTSS"
+                        aria-label="Missing skill (optional)"
+                        maxLength={60}
+                        value={skillNote}
+                        onChange={(e) => setSkillNote(e.target.value)}
+                      />
+                      <Button type="submit" variant="secondary" className="px-2 py-1 text-xs" disabled={dismiss.isPending}>
+                        Reject
+                      </Button>
+                    </form>
+                  )}
+                  <Button
+                    variant="ghost"
+                    className="px-2 py-1 text-xs"
+                    onClick={() => {
+                      setDismissing(false);
+                      setSkillNote(null);
+                    }}
+                  >
+                    Cancel
+                  </Button>
                 </div>
               )}
               {m.status === "dismissed" && m.dismiss_reason && <p className="text-xs text-stone-400">Dismissed: {m.dismiss_reason}</p>}
