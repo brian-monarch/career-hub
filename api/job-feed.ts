@@ -6,6 +6,7 @@ import { triage } from "../server/triage.js";
 import { adminClient, ownerUserId } from "../server/admin.js";
 import { json, requireUser, secretMatches } from "../server/http.js";
 import { scoreFit } from "../server/score.js";
+import { reasonTunesScoring } from "../shared/jobs-util.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -262,8 +263,11 @@ async function recentDismissals(db: SupabaseClient, userId: string) {
     .eq("user_id", userId)
     .not("dismissed_at", "is", null)
     .order("dismissed_at", { ascending: false })
-    .limit(20);
-  return (data ?? []).map((d) => ({ title: d.title ?? "", company: d.company_name ?? "", reason: d.dismiss_reason as string | null }));
+    .limit(30);
+  return (data ?? [])
+    .filter((d) => reasonTunesScoring(d.dismiss_reason as string | null))
+    .slice(0, 20)
+    .map((d) => ({ title: d.title ?? "", company: d.company_name ?? "", reason: d.dismiss_reason as string | null }));
 }
 
 /** Cheap first pass over every held role not yet triaged. */
