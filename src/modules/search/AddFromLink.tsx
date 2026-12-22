@@ -22,8 +22,8 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
   const { data: profile } = useProfile();
   const promote = usePromoteMatch();
   const [url, setUrl] = useState("");
-  const [hint, setHint] = useState("");
-  const [askHint, setAskHint] = useState(false);
+  const [role, setRole] = useState("");
+  const [company, setCompany] = useState("");
   const [pasting, setPasting] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -35,11 +35,11 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
   const link = normalizeJobUrl(url);
   const ready = profileComplete(profile);
   const noRead = Boolean(link && isNoReadSite(link));
-  // LinkedIn and similar can't be read, so ask for the role up front instead of after a failed try.
-  const needsHint = noRead && !hintFromUrl(url);
-  const showHint = needsHint || askHint;
+  // LinkedIn and similar can't be read, so the original posting is found by role and company instead.
+  const needsName = noRead && !hintFromUrl(url);
+  const hint = role.trim() && company.trim() ? `${role.trim()} at ${company.trim()}` : role.trim() || company.trim();
   const hasText = pasting && text.trim().length >= MIN_TEXT;
-  const canSubmit = ready && !busy && (hasText || (Boolean(link) && (!needsHint || hint.trim().length > 2)));
+  const canSubmit = ready && !busy && (hasText || (Boolean(link) && (!needsName || Boolean(role.trim() && company.trim()))));
 
   function clearResult() {
     setProblem("");
@@ -67,9 +67,9 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
     setDone({ match, postingId: null });
     setChoices([]);
     setUrl("");
-    setHint("");
+    setRole("");
+    setCompany("");
     setText("");
-    setAskHint(false);
     setPasting(false);
     if (toPipeline) setDone({ match, postingId: (await promote.mutateAsync(match)).id });
   }
@@ -86,11 +86,10 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
       }
       if (hasText) return save({ link, text: text.trim().slice(0, 60000) });
       setBusy(noRead ? "Looking for the original posting… (up to a minute)" : "Reading the posting…");
-      const res = await readJobLink(url.trim(), hint.trim());
+      const res = await readJobLink(url.trim(), hint);
       if (res.status === "read") return save({ link, text: res.posting.description, found: res.posting });
       if (res.status === "choose") return setChoices(res.postings);
       setProblem(res.message);
-      setAskHint(true);
     });
   }
 
@@ -104,7 +103,7 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
       <form onSubmit={submit} className="space-y-3">
         <div>
           <p className="font-medium text-stone-100">Add a job from its link</p>
-          <p className="mt-1 text-xs text-stone-500">The title, company, pay and description fill in, and the role is scored against your preferences.</p>
+          <p className="mt-1 text-xs text-stone-500">Pay, location and the description fill in, and the role is scored against your preferences.</p>
         </div>
         <div>
           <Label htmlFor="job-link">Link</Label>
@@ -119,24 +118,45 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
             disabled={Boolean(busy)}
             onChange={(e) => {
               setUrl(e.target.value);
-              setAskHint(false);
               clearResult();
             }}
           />
         </div>
-        {showHint && !pasting && (
+        {!pasting && (
           <div>
-            <Label htmlFor="job-hint">Role and company</Label>
-            <input
-              id="job-hint"
-              className="field text-sm"
-              maxLength={200}
-              placeholder="e.g. Director of Product at Acme"
-              value={hint}
-              disabled={Boolean(busy)}
-              onChange={(e) => setHint(e.target.value)}
-            />
-            {noRead && <p className="mt-1.5 text-xs text-stone-500">This site doesn&apos;t let apps read its postings, so I&apos;ll find the original by name.</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="job-role">Role {needsName ? "(required)" : ""}</Label>
+                <input
+                  id="job-role"
+                  className="field text-sm"
+                  maxLength={110}
+                  required={needsName}
+                  placeholder="e.g. Director of Product"
+                  value={role}
+                  disabled={Boolean(busy)}
+                  onChange={(e) => setRole(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="job-company">Company {needsName ? "(required)" : ""}</Label>
+                <input
+                  id="job-company"
+                  className="field text-sm"
+                  maxLength={80}
+                  required={needsName}
+                  placeholder="e.g. Acme"
+                  value={company}
+                  disabled={Boolean(busy)}
+                  onChange={(e) => setCompany(e.target.value)}
+                />
+              </div>
+            </div>
+            <p className={`mt-1.5 text-xs ${needsName ? "text-brass-300" : "text-stone-500"}`}>
+              {needsName
+                ? "This site blocks apps from reading its postings. Add both and I'll find the original."
+                : "LinkedIn, Indeed and Glassdoor links need both. For other links, leave them blank."}
+            </p>
           </div>
         )}
         {pasting && (
