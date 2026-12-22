@@ -2,7 +2,7 @@ import { ScoreRequestSchema, type ScoreResponse } from "../shared/jobs.js";
 import { badRequest, claudeErrorResponse, json, requireUser } from "../server/http.js";
 import { ScoreError, scoreFit } from "../server/score.js";
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 180 };
 
 /** Extracts a posting's details and scores fit 1-10 against the search profile. */
 export async function POST(request: Request): Promise<Response> {
