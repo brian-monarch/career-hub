@@ -1,15 +1,14 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/platform/data/supabase";
 import type { Fit } from "@shared/jobs";
 import { safeUrl, UNAVAILABLE_REASON } from "@shared/jobs-util";
 import { Button } from "@/platform/ui/Button";
 import { PageLoading } from "@/platform/ui/ErrorBoundary";
-import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
+import { Card, Empty, PageHeader } from "@/platform/ui/primitives";
 import type { FeedRun, JobMatch } from "@/platform/data/types";
 import {
-  addPastedPosting,
   descriptionLength,
   profileComplete,
   profileForApi,
@@ -26,6 +25,7 @@ import {
   useRunFeed,
   useUndoPromote,
 } from "./data";
+import { AddFromLink } from "./AddFromLink";
 import { SWIPE_THRESHOLD, useSwipe } from "./useSwipe";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
 
@@ -136,7 +136,7 @@ export function DiscoverPage() {
       )}
       {ready && !scannable && (
         <p className="mb-6 text-sm text-stone-400">
-          No scannable companies yet. Add careers pages on the <Link to="/watchlist" className="text-brass-300 hover:underline">watchlist</Link>, or paste a posting below.
+          No scannable companies yet. Add careers pages on the <Link to="/watchlist" className="text-brass-300 hover:underline">watchlist</Link>, or add a job from its link below.
         </p>
       )}
 
@@ -214,7 +214,9 @@ export function DiscoverPage() {
       )}
 
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <PasteCard disabled={!ready} />
+        <Card className="h-fit">
+          <AddFromLink />
+        </Card>
         <EmailIntake />
       </div>
       {added && <UndoAdd added={added} onDone={() => setAdded(null)} />}
@@ -532,7 +534,7 @@ function MatchRow({ match: m, onAdded }: { match: JobMatch; onAdded: (a: Added) 
                 <p className="text-sm text-stone-400">
                   {scorable
                     ? "Not scored yet. The next run scores it, or score it now."
-                    : "No description came through for this one. Open the posting, then paste its description into Paste a posting below to score it."}
+                    : "No description came through for this one. Add it from its link below to score it."}
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500">
@@ -562,53 +564,6 @@ function MatchRow({ match: m, onAdded }: { match: JobMatch; onAdded: (a: Added) 
         </tr>
       )}
     </Fragment>
-  );
-}
-
-function PasteCard({ disabled }: { disabled: boolean }) {
-  const qc = useQueryClient();
-  const { data: profile } = useProfile();
-  const [url, setUrl] = useState("");
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState<"idle" | "scoring" | "error">("idle");
-  const [error, setError] = useState("");
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!profile) return;
-    setStatus("scoring");
-    setError("");
-    try {
-      await addPastedPosting(profileForApi(profile), { url, text });
-      setUrl("");
-      setText("");
-      setStatus("idle");
-      qc.invalidateQueries({ queryKey: ["job_matches"] });
-    } catch (err) {
-      setError((err as Error).message);
-      setStatus("error");
-    }
-  }
-
-  return (
-    <Card className="h-fit">
-      <form onSubmit={submit} className="space-y-3">
-        <p className="font-medium text-stone-100">Paste a posting</p>
-        <p className="text-xs text-stone-500">From a LinkedIn alert, a recruiter email, anywhere. Copy the whole job description.</p>
-        <div>
-          <Label htmlFor="purl">Link (optional)</Label>
-          <input id="purl" className="field text-sm" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
-        </div>
-        <div>
-          <Label htmlFor="ptext">Job description</Label>
-          <textarea id="ptext" className="field text-sm" rows={10} value={text} onChange={(e) => setText(e.target.value)} />
-        </div>
-        <Button type="submit" className="w-full" disabled={disabled || status === "scoring" || text.trim().length < 40}>
-          {status === "scoring" ? "Scoring…" : "Score and add"}
-        </Button>
-        {status === "error" && <p className="text-xs text-terracotta-300">{error}</p>}
-      </form>
-    </Card>
   );
 }
 

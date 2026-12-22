@@ -3,6 +3,7 @@ import { supabase } from "@/platform/data/supabase";
 import { callApi } from "@/platform/data/api";
 import type { Company, FeedRun, JobMatch, Posting, SearchProfileRow, Stage } from "@/platform/data/types";
 import type { Fit, ScoreResponse, SearchProfile } from "@shared/jobs";
+import type { JobLinkResponse, LinkedPosting } from "@shared/job-link";
 import { reasonTunesScoring } from "@shared/jobs-util";
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
@@ -220,36 +221,70 @@ export function useFeedRuns() {
   });
 }
 
-/** Scores a pasted posting and adds it to the inbox. */
-export async function addPastedPosting(profile: SearchProfile, input: { url: string; text: string }): Promise<Fit> {
+/** Reads the posting behind a link, or finds it by role and company when the site can't be read. */
+export const readJobLink = (url: string, hint: string) => callApi<JobLinkResponse>("/api/job-link", { url, hint });
+
+/** The pipeline role this link was already added as, if any, so adding a link twice doesn't make a duplicate card. */
+export async function findInPipeline(url: string): Promise<{ id: string; title: string } | null> {
+  const { data } = await supabase
+    .from("job_matches")
+    .select("title, posting_id")
+    .eq("source", "pasted")
+    .eq("external_id", url)
+    .eq("status", "promoted")
+    .not("posting_id", "is", null)
+    .limit(1);
+  const row = data?.[0];
+  return row ? { id: row.posting_id as string, title: row.title as string } : null;
+}
+
+export type NewPosting = {
+  /** The link he gave (cleaned up), which identifies the role. Null when only text was pasted. */
+  link: string | null;
+  text: string;
+  /** Details already read from the page; missing ones come from the description. */
+  found?: LinkedPosting;
+};
+
+/** Scores a posting and adds it to the review queue. Returns the saved role. */
+export async function addPosting(profile: SearchProfile, { link, text, found }: NewPosting): Promise<JobMatch> {
   const res = await callApi<ScoreResponse>("/api/jobs-score", {
     profile,
     dismissals: await recentDismissals(),
-    posting: { url: input.url || undefined, description: input.text },
+    posting: {
+      url: found?.url ?? link ?? undefined,
+      title: found?.title,
+      company: found?.company,
+      location: found?.location ?? undefined,
+      description: text,
+    },
   });
   const f = res.fit;
-  unwrap(
-    await supabase.from("job_matches").upsert(
-      {
-        user_id: await userId(),
-        company_name: f.parsed.company,
-        source: "pasted",
-        external_id: input.url || `pasted-${crypto.randomUUID()}`,
-        title: f.parsed.title,
-        url: input.url || null,
-        location: f.parsed.location,
-        description: input.text,
-        comp_min: f.parsed.comp_min,
-        comp_max: f.parsed.comp_max,
-        fit_score: f.fit_score,
-        fit_summary: f.headline,
-        fit_detail: f,
-        status: "new",
-      },
-      { onConflict: "user_id,source,external_id" },
-    ),
+  return unwrap<JobMatch>(
+    await supabase
+      .from("job_matches")
+      .upsert(
+        {
+          user_id: await userId(),
+          company_name: found?.company ?? f.parsed.company,
+          source: "pasted",
+          external_id: link ?? `pasted-${crypto.randomUUID()}`,
+          title: found?.title ?? f.parsed.title,
+          url: found?.url ?? link,
+          location: found?.location ?? f.parsed.location,
+          description: text,
+          comp_min: f.parsed.comp_min,
+          comp_max: f.parsed.comp_max,
+          fit_score: f.fit_score,
+          fit_summary: f.headline,
+          fit_detail: f,
+          status: "new",
+        },
+        { onConflict: "user_id,source,external_id" },
+      )
+      .select()
+      .single(),
   );
-  return f;
 }
 
 export function useRescore() {

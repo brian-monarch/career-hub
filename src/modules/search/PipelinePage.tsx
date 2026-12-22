@@ -6,6 +6,7 @@ import { Button } from "@/platform/ui/Button";
 import { Label, PageHeader } from "@/platform/ui/primitives";
 import { ARCHIVE_STAGES, STAGES, type Posting, type Stage } from "@/platform/data/types";
 import { useAddPosting, useMovePosting, usePostings, useUpdatePosting } from "./data";
+import { AddFromLink } from "./AddFromLink";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
 import { EmailUpdatesPanel, PostingEmailHistory } from "./EmailUpdates";
 
@@ -48,7 +49,7 @@ export function PipelinePage() {
       <PageHeader eyebrow="Search" title="Pipeline">
         <Button variant="secondary" onClick={() => setAdding((v) => !v)}>{adding ? "Close" : "Add a role"}</Button>
       </PageHeader>
-      {adding && <AddForm onDone={() => setAdding(false)} />}
+      {adding && <AddRole onDone={() => setAdding(false)} />}
       <EmailUpdatesPanel />
       {error && <p className="mb-4 text-sm text-terracotta-300">{(error as Error).message}</p>}
 
@@ -219,6 +220,20 @@ function PostingDrawer({ posting: p, onClose }: { posting: Posting; onClose: () 
   );
 }
 
+/** A link fills in and scores the role; the short form is there for roles with no posting. */
+function AddRole({ onDone }: { onDone: () => void }) {
+  const [byHand, setByHand] = useState(false);
+  return (
+    <section className="card mb-6 max-w-2xl p-5">
+      <AddFromLink toPipeline />
+      <button type="button" className="mt-4 cursor-pointer text-xs text-stone-400 hover:text-stone-200" aria-expanded={byHand} onClick={() => setByHand((v) => !v)}>
+        {byHand ? "−" : "+"} No posting? Enter it by hand (not scored)
+      </button>
+      {byHand && <AddForm onDone={onDone} />}
+    </section>
+  );
+}
+
 function AddForm({ onDone }: { onDone: () => void }) {
   const add = useAddPosting();
   const [company, setCompany] = useState("");
@@ -233,7 +248,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <form onSubmit={submit} className="card mb-6 grid gap-3 p-4 md:grid-cols-[1fr_1.4fr_1fr_160px_auto] md:items-end">
+    <form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-2">
       <div><Label htmlFor="c">Company</Label><input id="c" className="field text-sm" required value={company} onChange={(e) => setCompany(e.target.value)} /></div>
       <div><Label htmlFor="t">Title</Label><input id="t" className="field text-sm" required value={title} onChange={(e) => setTitle(e.target.value)} /></div>
       <div><Label htmlFor="u">Link</Label><input id="u" className="field text-sm" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
@@ -243,8 +258,8 @@ function AddForm({ onDone }: { onDone: () => void }) {
           {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
         </select>
       </div>
-      <Button type="submit" disabled={add.isPending}>Add</Button>
-      {add.error && <p className="text-sm text-terracotta-300 md:col-span-5">{(add.error as Error).message}</p>}
+      <Button type="submit" variant="secondary" className="sm:col-span-2" disabled={add.isPending}>Add without a score</Button>
+      {add.error && <p className="text-sm text-terracotta-300 sm:col-span-2">{(add.error as Error).message}</p>}
     </form>
   );
 }

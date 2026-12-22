@@ -12,7 +12,7 @@ src/
   modules/
     apply/         tailored resumes and cover letters per role
     library/       every base resume version and the resumes / letters used for each role, with the files sent
-    search/        discover (scan + paste + fit score), pipeline Kanban, watchlist, preferences
+    search/        discover (scan + add from a link + fit score), pipeline Kanban, watchlist, preferences
     coach/         mock interview, rubric feedback, progress
     stories/       story bank in the executive arc, archetype coverage, story builder
   modules/registry.tsx   one entry per module; drives nav and routes
@@ -23,6 +23,7 @@ api/story.ts       levels a raw story and drafts it in the executive arc
 api/job-feed.ts    the automated job feed (daily Vercel Cron + "Run now"): clean up, scan, triage, score, release the best 5
 api/company-suggest.ts  weekly: finds companies similar to the watchlist with a scannable job board
 api/jobs-score.ts  extracts a posting's details and scores fit 1-10 against your search preferences
+api/job-link.ts    reads a posting from its link (job-board APIs, then the page itself), or finds it by role and company
 api/tailor.ts      tailors the base resume or writes a cover letter for a pipeline role (facts from the base resume only)
 api/inbound-email.ts  receives forwarded job alert emails (via workers/email-ingest.js on Cloudflare) and adds the jobs to Discover
 api/daily-digest.ts   builds the daily summary email the Gmail sync script sends (shared/digest.ts)
@@ -131,6 +132,7 @@ npx vercel dev               # runs the app and /api together
 - Row-level security on every table: each account sees only its own rows.
 - Secrets (Claude key, Supabase service key, cron and ingest secrets) live only in Vercel env vars; the browser gets only the publishable Supabase key.
 - `vercel.json` sends a strict Content-Security-Policy (own origin plus Supabase only), blocks framing, and limits the microphone to this site.
+- `api/job-link.ts` opens only public web addresses (private networks, odd ports and unsafe redirects are refused) and never requests LinkedIn, Indeed or Glassdoor pages.
 - Job links from outside sources are kept only if they are http(s); Workday hosts must be `*.myworkdayjobs.com`.
 - Database helper functions are callable by the server only (`20261219020000_lock_down_functions.sql`).
 

@@ -1,19 +1,8 @@
 import { isProductLeadershipTitle, isWorkdayHost, safeUrl, type AtsConfig, type AtsKind, type ScannedJob } from "../shared/jobs.js";
+import { htmlToText, type AtsJobRef, type LinkedPosting } from "../shared/job-link.js";
 
 const UA = { "user-agent": "CareerHub/1.0 (personal job tracker)", accept: "application/json" };
 const MAX_DETAILS = 12;
-
-function htmlToText(html: string | null | undefined): string | null {
-  if (!html) return null;
-  const decoded = html.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-  return decoded
-    .replace(/<(br|\/p|\/li|\/h\d|\/div)[^>]*>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,50 +37,59 @@ async function greenhouse(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: num
   return { scanned: data.jobs.length, jobs };
 }
 
+type LeverJob = {
+  id: string;
+  text: string;
+  hostedUrl: string;
+  createdAt?: number;
+  categories?: { location?: string; allLocations?: string[] };
+  descriptionPlain?: string;
+  lists?: { text: string; content: string }[];
+  additionalPlain?: string;
+  salaryRange?: { min?: number; max?: number; currency?: string; interval?: string };
+};
+const leverLocation = (j: LeverJob) => j.categories?.allLocations?.join("; ") ?? j.categories?.location ?? null;
+const leverDescription = (j: LeverJob) =>
+  [j.descriptionPlain, ...(j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content)}`), j.additionalPlain].filter(Boolean).join("\n\n");
+const leverPay = (j: LeverJob) =>
+  j.salaryRange?.min || j.salaryRange?.max
+    ? `Posted pay: ${[j.salaryRange.min, j.salaryRange.max].filter(Boolean).join(" to ")} ${j.salaryRange.currency ?? ""} ${j.salaryRange.interval ?? ""}`.trim()
+    : null;
+
 async function lever(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; jobs: ScannedJob[] }> {
-  type LV = {
-    id: string;
-    text: string;
-    hostedUrl: string;
-    createdAt?: number;
-    categories?: { location?: string; allLocations?: string[] };
-    descriptionPlain?: string;
-    lists?: { text: string; content: string }[];
-    additionalPlain?: string;
-    salaryRange?: { min?: number; max?: number };
-  }[];
-  const data = await getJson<LV>(`https://api.lever.co/v0/postings/${encodeURIComponent(cfg.slug ?? "")}?mode=json`);
+  const data = await getJson<LeverJob[]>(`https://api.lever.co/v0/postings/${encodeURIComponent(cfg.slug ?? "")}?mode=json`);
   const jobs = data
     .filter((j) => isProductLeadershipTitle(j.text, kw))
     .map((j) => ({
       external_id: j.id,
       title: j.text,
       url: safeUrl(j.hostedUrl),
-      location: j.categories?.allLocations?.join("; ") ?? j.categories?.location ?? null,
+      location: leverLocation(j),
       posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null,
-      description: [j.descriptionPlain, ...(j.lists ?? []).map((l) => `${l.text}\n${htmlToText(l.content)}`), j.additionalPlain]
-        .filter(Boolean)
-        .join("\n\n"),
+      description: leverDescription(j),
       comp_min: j.salaryRange?.min ?? null,
       comp_max: j.salaryRange?.max ?? null,
     }));
   return { scanned: data.length, jobs };
 }
 
+type AshbyBoard = {
+  jobs: {
+    id: string;
+    title: string;
+    jobUrl: string;
+    location?: string;
+    isRemote?: boolean;
+    publishedAt?: string;
+    descriptionPlain?: string;
+    compensation?: { compensationTierSummary?: string; summaryComponents?: { compensationType: string; minValue?: number; maxValue?: number }[] };
+  }[];
+};
+const ashbyUrl = (slug: string) => `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`;
+const ashbyLocation = (j: AshbyBoard["jobs"][number]) => [j.location, j.isRemote ? "Remote" : null].filter(Boolean).join(" · ") || null;
+
 async function ashby(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; jobs: ScannedJob[] }> {
-  type AB = {
-    jobs: {
-      id: string;
-      title: string;
-      jobUrl: string;
-      location?: string;
-      isRemote?: boolean;
-      publishedAt?: string;
-      descriptionPlain?: string;
-      compensation?: { summaryComponents?: { compensationType: string; minValue?: number; maxValue?: number }[] };
-    }[];
-  };
-  const data = await getJson<AB>(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(cfg.slug ?? "")}?includeCompensation=true`);
+  const data = await getJson<AshbyBoard>(ashbyUrl(cfg.slug ?? ""));
   const jobs = data.jobs
     .filter((j) => isProductLeadershipTitle(j.title, kw))
     .map((j) => {
@@ -100,7 +98,7 @@ async function ashby(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
         external_id: j.id,
         title: j.title,
         url: safeUrl(j.jobUrl),
-        location: [j.location, j.isRemote ? "Remote" : null].filter(Boolean).join(" · ") || null,
+        location: ashbyLocation(j),
         posted_at: j.publishedAt ?? null,
         description: j.descriptionPlain ?? null,
         comp_min: salary?.minValue ?? null,
@@ -156,3 +154,45 @@ export const ADAPTERS: Record<AtsKind, (cfg: AtsConfig, kw?: string[]) => Promis
   ashby,
   workday,
 };
+
+const nameFromSlug = (slug: string) => slug.replace(/[-_]+/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase());
+
+/** Reads one posting from a job board's public API. Null when it is gone or has no description. */
+export async function readAtsJob(ref: AtsJobRef, url: string): Promise<LinkedPosting | null> {
+  const done = (p: { title?: string; company?: string | null; location?: string | null; description?: string | null }): LinkedPosting | null =>
+    p.title && p.description
+      ? { title: p.title, company: p.company || nameFromSlug(ref.ats === "workday" ? ref.tenant : ref.slug), location: p.location || null, description: p.description, url }
+      : null;
+
+  if (ref.ats === "greenhouse") {
+    const base = `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(ref.slug)}`;
+    const [job, board] = await Promise.all([
+      getJson<{ title: string; location?: { name?: string }; content?: string; company_name?: string }>(`${base}/jobs/${ref.id}`),
+      getJson<{ name?: string }>(base).catch(() => null),
+    ]);
+    return done({ title: job.title, company: job.company_name ?? board?.name, location: job.location?.name, description: htmlToText(job.content) });
+  }
+  if (ref.ats === "lever") {
+    const job = await getJson<LeverJob>(`https://api.lever.co/v0/postings/${encodeURIComponent(ref.slug)}/${ref.id}`);
+    return done({ title: job.text, location: leverLocation(job), description: [leverDescription(job), leverPay(job)].filter(Boolean).join("\n\n") });
+  }
+  if (ref.ats === "ashby") {
+    const board = await getJson<AshbyBoard>(ashbyUrl(ref.slug));
+    const job = board.jobs.find((j) => j.id.toLowerCase() === ref.id.toLowerCase());
+    if (!job) return null;
+    const pay = job.compensation?.compensationTierSummary;
+    return done({ title: job.title, location: ashbyLocation(job), description: [job.descriptionPlain, pay && `Posted pay: ${pay}`].filter(Boolean).join("\n\n") });
+  }
+  if (!isWorkdayHost(ref.host)) return null;
+  const d = await getJson<{ jobPostingInfo?: { title?: string; location?: string; additionalLocations?: string[]; jobDescription?: string }; hiringOrganization?: { name?: string } }>(
+    `https://${ref.host}/wday/cxs/${ref.tenant}/${ref.site}${ref.path}`,
+    { headers: { "accept-language": "en-US" } },
+  );
+  const info = d.jobPostingInfo;
+  return done({
+    title: info?.title,
+    company: d.hiringOrganization?.name,
+    location: [info?.location, ...(info?.additionalLocations ?? [])].filter(Boolean).slice(0, 5).join("; "),
+    description: htmlToText(info?.jobDescription),
+  });
+}
