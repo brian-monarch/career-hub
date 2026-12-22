@@ -93,7 +93,7 @@ The same script has a daily trigger (`sendDailyEmail`, around noon in the script
 
 ## How notifications work
 
-The bell opens `/notifications`: the last 90 days of what happened, unread first in the count. **Turn on push** there sends the same notices to that phone or computer (on iPhone, add Career Hub to the Home Screen first and open it from there). Four things notify, each once:
+The bell opens `/notifications`: the last 90 days of what happened. The number on it is what you haven't read. **Turn on push** there sends the same notices to that phone or computer (on iPhone, add Career Hub to the Home Screen first and open it from there). Four things notify, each once:
 
 - **New roles**: the job feed released roles to Discover.
 - **Company email**: the Gmail sync read a message about an application, or a recruiter's note.
