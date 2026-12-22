@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { employerInHint, greenhouseGuess, hintFromUrl, isNoReadSite, jobPostingFromHtml, normalizeJobUrl, pageText, parseAtsJobUrl } from "../shared/job-link.ts";
+import { employerInHint, greenhouseGuess, hintFromUrl, isNoReadSite, jobPostingFromHtml, normalizeJobUrl, pageText, parseAtsJobUrl, rankTitles, slugMatches, splitHint } from "../shared/job-link.ts";
 
 const LI = "https://www.linkedin.com/jobs/view/4505110423/";
 
@@ -31,6 +31,7 @@ test("isNoReadSite matches the site and its subdomains only", () => {
 test("hintFromUrl reads the role from a descriptive LinkedIn link", () => {
   assert.equal(hintFromUrl("https://www.linkedin.com/jobs/view/director-of-product-at-acme-4505110423"), "director of product at acme");
   assert.equal(hintFromUrl(LI), null);
+  assert.equal(hintFromUrl("https://shipt.wd1.myworkdayjobs.com/en-US/Shipt_External/details/Director-of-Product-Management---Gig-Lifecycle_R4394"), "Director of Product Management Gig Lifecycle at shipt");
 });
 
 test("parseAtsJobUrl: job boards with a public API", () => {
@@ -42,6 +43,8 @@ test("parseAtsJobUrl: job boards with a public API", () => {
   const wd = { ats: "workday", host: "shipt.wd1.myworkdayjobs.com", tenant: "shipt", site: "Shipt_External" };
   assert.deepEqual(parseAtsJobUrl("https://shipt.wd1.myworkdayjobs.com/en-US/Shipt_External/job/Sr-Product-Manager_R4140"), { ...wd, path: "/job/Sr-Product-Manager_R4140" });
   assert.deepEqual(parseAtsJobUrl("https://shipt.wd1.myworkdayjobs.com/Shipt_External/job/Remote/PM_R1/apply"), { ...wd, path: "/job/Remote/PM_R1" });
+  for (const u of ["en-US/Shipt_External/details/PM_R1?q=product", "Shipt_External/details/PM_R1", "Shipt_External/job/PM_R1/apply/applyManually?source=LinkedIn"])
+    assert.deepEqual(parseAtsJobUrl(`https://shipt.wd1.myworkdayjobs.com/${u}`), { ...wd, path: "/job/PM_R1" }, u);
   assert.equal(parseAtsJobUrl("https://shipt.wd1.myworkdayjobs.com/en-US/Shipt_External"), null);
   assert.equal(parseAtsJobUrl("https://myworkdayjobs.com.evil.com/a/job/b"), null);
 });
@@ -90,4 +93,22 @@ test("greenhouseGuess reads the board from a company careers link", () => {
   assert.deepEqual(greenhouseGuess("https://instacart.careers/job/?gh_jid=8465037"), { ats: "greenhouse", slug: "instacart", id: "8465037" });
   assert.deepEqual(greenhouseGuess("https://www.acme.com/careers/open?gh_jid=12"), { ats: "greenhouse", slug: "acme", id: "12" });
   assert.equal(greenhouseGuess("https://www.acme.com/careers/open"), null);
+});
+
+test("splitHint separates role and company", () => {
+  assert.deepEqual(splitHint("Gig lifecycle at Shipt"), { role: "Gig lifecycle", company: "Shipt" });
+  assert.equal(splitHint("Shipt"), null);
+});
+
+test("rankTitles finds a partly remembered title and drops the rest", () => {
+  const titles = ["Product Manager", "Director of Product Management - Gig Lifecycle", "Senior Engineer"].map((title) => ({ title }));
+  assert.deepEqual(rankTitles("Gig lifecycle", titles).map((t) => t.title), ["Director of Product Management - Gig Lifecycle"]);
+  assert.deepEqual(rankTitles("Sr. Product Manager", [{ title: "Senior Product Manager, Ads" }, { title: "Senior Product Manager" }]).map((t) => t.title), ["Senior Product Manager", "Senior Product Manager, Ads"]);
+  assert.deepEqual(rankTitles("Data Scientist", titles), []);
+});
+
+test("slugMatches ties a board to its company", () => {
+  assert.ok(slugMatches("shipt", "Shipt, Inc."));
+  assert.ok(slugMatches("generalmills", "General Mills"));
+  assert.equal(slugMatches("instacart", "Shipt"), false);
 });

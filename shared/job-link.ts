@@ -15,8 +15,8 @@ export type JobLinkResponse =
   | { status: "read"; posting: LinkedPosting }
   /** Found by name somewhere else, so he picks the right one before it is scored. */
   | { status: "choose"; postings: LinkedPosting[] }
-  /** Nothing readable; `message` says what to do next. */
-  | { status: "unreadable"; message: string };
+  /** Nothing readable; `next` is what to ask him for. */
+  | { status: "unreadable"; message: string; next: "fix_link" | "add_name" | "paste" };
 
 /**
  * Sites whose terms and robots rules refuse automated reading. The server never requests these pages:
@@ -64,8 +64,13 @@ export function normalizeJobUrl(raw: string): string | null {
   return u.toString();
 }
 
-/** Role and company when the link spells them out, e.g. /jobs/view/director-of-product-at-acme-4012345678. */
+/** Role and company when the link spells them out, e.g. /jobs/view/director-of-product-at-acme-4012345678 or a Workday link. */
 export function hintFromUrl(raw: string): string | null {
+  const ats = parseAtsJobUrl(raw);
+  if (ats?.ats === "workday") {
+    const title = decodeURIComponent(ats.path.split("/").pop() ?? "").replace(/_[^_]*$/, "").replace(/-+/g, " ").trim();
+    return title ? `${title} at ${ats.tenant}` : null;
+  }
   const slug = raw.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/([^/?#]*[a-z][^/?#]*)-\d{6,}/i)?.[1];
   if (!slug) return null;
   try {
@@ -104,9 +109,11 @@ export function parseAtsJobUrl(raw: string): AtsJobRef | null {
   if (host === "jobs.ashbyhq.com") return uuid.test(seg[1] ?? "") ? { ats: "ashby", slug: decodeURIComponent(seg[0]), id: seg[1] } : null;
   if (/^[a-z0-9-]+\.wd\d{1,3}\.myworkdayjobs\.com$/.test(host)) {
     const parts = /^[a-z]{2}-[A-Z]{2}$/.test(seg[0] ?? "") ? seg.slice(1) : seg;
-    if (parts[1] !== "job" || parts.length < 3) return null;
-    const path = parts.slice(1).filter((p, i, all) => !(i === all.length - 1 && p === "apply"));
-    return { ats: "workday", host, tenant: host.split(".")[0], site: parts[0], path: `/${path.join("/")}` };
+    if ((parts[1] !== "job" && parts[1] !== "details") || parts.length < 3) return null;
+    // Both /job/<place>/<title_id> and /details/<title_id> (opened from the job list) work; the API only knows /job/.
+    const end = parts.findIndex((p, i) => i > 2 && p === "apply");
+    const path = parts.slice(2, end === -1 ? undefined : end);
+    return { ats: "workday", host, tenant: host.split(".")[0], site: parts[0], path: `/job/${path.join("/")}` };
   }
   return null;
 }
@@ -222,6 +229,40 @@ function payLine(raw: unknown): string | null {
   if (!lo && !hi) return null;
   const amount = [lo, hi].filter(Boolean).join(" to ");
   return `Posted pay: ${amount} ${str(s.currency) ?? ""} per ${(str(v.unitText) ?? "year").toLowerCase()}`.replace(/ {2,}/g, " ");
+}
+
+/** Splits "Director of Product at Acme" into role and company. */
+export function splitHint(hint: string): { role: string; company: string } | null {
+  const m = hint.match(/^(.+)\s+at\s+(.+)$/i);
+  return m ? { role: m[1].trim(), company: m[2].trim() } : null;
+}
+
+const TITLE_SHORT: Record<string, string> = { sr: "senior", jr: "junior", mgr: "manager", dir: "director", vp: "vice president", pm: "product manager" };
+const titleWords = (s: string) =>
+  s.toLowerCase().split(/[^a-z0-9]+/).flatMap((w) => (TITLE_SHORT[w] ?? w).split(" ")).filter((w) => w && !["of", "the", "and", "a", "for", "in"].includes(w));
+
+/** How much of the role he typed appears in a job title, 0 to 1. */
+export function titleMatch(role: string, title: string): number {
+  const want = [...new Set(titleWords(role))];
+  const have = new Set(titleWords(title));
+  return want.length ? want.filter((w) => have.has(w)).length / want.length : 0;
+}
+
+/** Titles worth offering for the role he typed, best first. Shorter titles win ties, being closer to what he typed. */
+export function rankTitles<T extends { title: string }>(role: string, jobs: T[]): T[] {
+  return jobs
+    .map((job) => ({ job, score: titleMatch(role, job.title) }))
+    .filter((x) => x.score >= 0.6)
+    .sort((a, b) => b.score - a.score || a.job.title.length - b.job.title.length)
+    .map((x) => x.job);
+}
+
+/** Whether a job board's slug belongs to the company, e.g. "shipt" for "Shipt, Inc.". */
+export function slugMatches(slug: string, company: string): boolean {
+  const flat = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+  const s = flat(slug);
+  const first = flat(company.split(/[\s,]+/)[0]);
+  return Boolean(s) && (s === flat(company) || (first.length > 2 && s.startsWith(first)) || (s.length > 3 && flat(company).startsWith(s)));
 }
 
 const HINT_NOISE = new Set(["product", "manager", "director", "senior", "principal", "group", "lead", "head", "vice", "president", "with", "from", "role", "jobs", "remote"]);

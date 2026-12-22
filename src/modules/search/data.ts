@@ -244,17 +244,19 @@ export type NewPosting = {
   text: string;
   /** Details already read from the page; missing ones come from the description. */
   found?: LinkedPosting;
+  /** What he typed. Only guides the reading of pasted text; the saved title and company come from the posting. */
+  typed?: { role?: string; company?: string };
 };
 
 /** Scores a posting and adds it to the review queue. Returns the saved role. */
-export async function addPosting(profile: SearchProfile, { link, text, found }: NewPosting): Promise<JobMatch> {
+export async function addPosting(profile: SearchProfile, { link, text, found, typed }: NewPosting): Promise<JobMatch> {
   const res = await callApi<ScoreResponse>("/api/jobs-score", {
     profile,
     dismissals: await recentDismissals(),
     posting: {
       url: found?.url ?? link ?? undefined,
-      title: found?.title,
-      company: found?.company,
+      title: (found?.title ?? typed?.role) || undefined,
+      company: (found?.company ?? typed?.company) || undefined,
       location: found?.location ?? undefined,
       description: text,
     },

@@ -1,5 +1,5 @@
 import { isProductLeadershipTitle, isWorkdayHost, safeUrl, type AtsConfig, type AtsKind, type ScannedJob } from "../shared/jobs.js";
-import { htmlToText, type AtsJobRef, type LinkedPosting } from "../shared/job-link.js";
+import { htmlToText, rankTitles, type AtsJobRef, type LinkedPosting } from "../shared/job-link.js";
 
 const UA = { "user-agent": "CareerHub/1.0 (personal job tracker)", accept: "application/json" };
 const MAX_DETAILS = 12;
@@ -9,6 +9,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const go = () => fetch(url, { ...init, headers: { ...UA, ...(init?.headers ?? {}) }, signal: AbortSignal.timeout(15000) });
   let res = await go();
+  // A bot check is a refusal, not a rate limit: asking again won't help, and we don't try to get past it.
+  if (res.headers.get("cf-mitigated") === "challenge") throw new Error(`${new URL(url).host} returned ${res.status} (bot check)`);
   for (let retry = 1; res.status === 429 && retry <= 2; retry++) {
     // Rate limited: honour Retry-After (capped), backing off, then give up politely.
     const wait = Math.min(Number(res.headers.get("retry-after")) || 4 * retry, 10) * 1000;
@@ -195,4 +197,36 @@ export async function readAtsJob(ref: AtsJobRef, url: string): Promise<LinkedPos
     location: [info?.location, ...(info?.additionalLocations ?? [])].filter(Boolean).slice(0, 5).join("; "),
     description: htmlToText(info?.jobDescription),
   });
+}
+
+/**
+ * Finds a role by title on a company's own board. This sees a job the minute it is posted,
+ * well before search engines do. Returns the best title matches, unread.
+ */
+export async function searchBoard(ats: AtsKind, cfg: AtsConfig, role: string): Promise<{ ref: AtsJobRef; url: string; title: string }[]> {
+  const slug = cfg.slug ?? "";
+  if (ats === "greenhouse") {
+    const d = await getJson<{ jobs: { id: number; title: string; absolute_url: string }[] }>(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs`);
+    return rankTitles(role, d.jobs).map((j) => ({ ref: { ats, slug, id: String(j.id) }, title: j.title, url: safeUrl(j.absolute_url) ?? `https://job-boards.greenhouse.io/${slug}/jobs/${j.id}` }));
+  }
+  if (ats === "lever") {
+    const d = await getJson<LeverJob[]>(`https://api.lever.co/v0/postings/${encodeURIComponent(slug)}?mode=json`);
+    return rankTitles(role, d.map((j) => ({ ...j, title: j.text }))).map((j) => ({ ref: { ats, slug, id: j.id }, title: j.title, url: safeUrl(j.hostedUrl) ?? `https://jobs.lever.co/${slug}/${j.id}` }));
+  }
+  if (ats === "ashby") {
+    const d = await getJson<AshbyBoard>(ashbyUrl(slug));
+    return rankTitles(role, d.jobs).map((j) => ({ ref: { ats, slug, id: j.id }, title: j.title, url: safeUrl(j.jobUrl) ?? `https://jobs.ashbyhq.com/${slug}/${j.id}` }));
+  }
+  const { host, tenant, site } = cfg;
+  if (!host || !tenant || !site || !isWorkdayHost(host)) return [];
+  const d = await getJson<{ jobPostings: { title: string; externalPath: string }[] }>(`https://${host}/wday/cxs/${tenant}/${site}/jobs`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "accept-language": "en-US" },
+    body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText: role }),
+  });
+  return rankTitles(role, d.jobPostings.filter((j) => j.title && j.externalPath)).map((j) => ({
+    ref: { ats, host, tenant, site, path: j.externalPath },
+    title: j.title,
+    url: `https://${host}/${site}${j.externalPath}`,
+  }));
 }
