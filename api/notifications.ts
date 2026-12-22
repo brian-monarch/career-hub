@@ -1,0 +1,58 @@
+import { z } from "zod";
+import { adminClient, ownerUserId } from "../server/admin.js";
+import { badRequest, json, requireUser, secretMatches } from "../server/http.js";
+import { pushPublicKey, pushToDevices, removeDevice, runNotices, saveDevice } from "../server/notify.js";
+
+export const config = { maxDuration: 60 };
+
+const RequestSchema = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("key") }),
+  z.object({
+    op: z.literal("on"),
+    endpoint: z.string().max(1000),
+    p256dh: z.string().regex(/^[A-Za-z0-9_-]{20,200}$/),
+    auth: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
+    /** True when the user just turned it on: sends one push so they see it work. */
+    fresh: z.boolean().default(false),
+  }),
+  z.object({ op: z.literal("off"), endpoint: z.string().max(1000) }),
+]);
+
+/** Daily, just after quiet hours end (see vercel.json). The hourly Gmail check does the same work through the day. */
+export async function GET(request: Request): Promise<Response> {
+  const secret = process.env.CRON_SECRET;
+  if (!secretMatches(request.headers.get("authorization"), secret && `Bearer ${secret}`)) return json(401, { error: "Bad cron secret." });
+  const db = adminClient();
+  if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
+  try {
+    return json(200, await runNotices(db, await ownerUserId(db)));
+  } catch (err) {
+    return json(500, { error: (err as Error).message });
+  }
+}
+
+/** Turns push on or off for the signed-in user's device. */
+export async function POST(request: Request): Promise<Response> {
+  const user = await requireUser(request);
+  if (user instanceof Response) return user;
+  const db = adminClient();
+  if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
+  const parsed = RequestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return badRequest(parsed.error.issues);
+  const body = parsed.data;
+  try {
+    if (body.op === "key") return json(200, { publicKey: await pushPublicKey(db) });
+    if (body.op === "off") {
+      await removeDevice(db, user.id, body.endpoint);
+      return json(200, { ok: true });
+    }
+    await saveDevice(db, user.id, body);
+    if (!body.fresh) return json(200, { ok: true });
+    const hello = { title: "Notifications are on", body: "New roles, company emails, status changes and follow-ups will show up here.", url: "/notifications", tag: "hello" };
+    const { sent } = await pushToDevices(db, user.id, hello, body.endpoint);
+    if (!sent) return json(502, { error: "The test notification didn't go through to this device. Try again." });
+    return json(200, { ok: true });
+  } catch (err) {
+    return json((err as { status?: number }).status ?? 500, { error: (err as Error).message });
+  }
+}

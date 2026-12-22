@@ -5,7 +5,9 @@ import { z } from "zod";
 import { adminClient } from "../server/admin.js";
 import { badRequest, json } from "../server/http.js";
 import { profileForSyncToken } from "../server/syncToken.js";
-import { decide, EMAIL_KINDS, type PipelineStage } from "../shared/emailStatus.js";
+import { addNotices, runNotices, tryNotify } from "../server/notify.js";
+import { emailNotice } from "../shared/notices.js";
+import { decide, EMAIL_KINDS, KIND_LABEL, type PipelineStage } from "../shared/emailStatus.js";
 
 export const config = { maxDuration: 120 };
 
@@ -36,7 +38,7 @@ const ReadSchema = z.object({
   title: z.string().nullable().describe("The job title if stated, or null."),
   role: z.number().int().nullable().describe("Number of the matching pipeline role from the list, or null if none matches."),
   confidence: z.enum(["high", "medium", "low"]).describe("high only when the company clearly matches the role (and the title too, when the company has more than one role listed) and the kind is unambiguous."),
-  summary: z.string().describe("One short plain sentence on what the email says, e.g. 'Recruiter asks for interview times next week.'"),
+  summary: z.string().describe("One short plain sentence on what the email says, e.g. 'Recruiter asks for interview times next week.' Say 'you' and 'your' for the job seeker, never 'the user'."),
 });
 
 type Role = { id: string; stage: PipelineStage; title: string; company: string };
@@ -84,7 +86,12 @@ export async function POST(request: Request): Promise<Response> {
   const seenIds = new Set((seen ?? []).map((r) => r.gmail_id as string));
   const fresh = parsed.data.messages.filter((m) => !seenIds.has(m.id));
   const counts = { received: ids.length, read: fresh.length, applied: 0, suggested: 0, noted: 0, ignored: 0, errors: [] as string[] };
-  if (!fresh.length) return json(200, counts);
+  // This check-in is hourly, so it also pushes whatever is waiting (new roles, follow-ups due).
+  const notify = () => tryNotify(() => runNotices(db, userId));
+  if (!fresh.length) {
+    await notify();
+    return json(200, counts);
+  }
 
   const roles = await loadRoles(db, userId);
   const queue = [...fresh];
@@ -100,6 +107,7 @@ export async function POST(request: Request): Promise<Response> {
       }
     }),
   );
+  await notify();
   return json(200, counts);
 }
 
@@ -171,16 +179,22 @@ async function handle(db: SupabaseClient, userId: string, roles: Role[], m: Msg,
       .select("id");
     if (error) throw new Error(error.message);
     if (!moved?.length) {
-      await insert(db, { ...row, state: "suggested", auto: false, decided_at: null });
+      await save(db, userId, { ...row, state: "suggested", auto: false, decided_at: null });
       return "suggested";
     }
     role.stage = d.to_stage; // later emails in this batch see the new stage
   }
-  await insert(db, row);
+  await save(db, userId, row);
   return d.state;
 }
 
 async function insert(db: SupabaseClient, row: Record<string, unknown>) {
   const { error } = await db.from("email_updates").upsert(row, { onConflict: "user_id,gmail_id", ignoreDuplicates: true });
   if (error) throw new Error(error.message);
+}
+
+/** Saves the update, then a notification about it (which never blocks the update itself). */
+async function save(db: SupabaseClient, userId: string, row: Omit<Parameters<typeof emailNotice>[0], "label"> & Record<string, unknown>) {
+  await insert(db, row);
+  await tryNotify(() => addNotices(db, userId, [emailNotice({ ...row, label: KIND_LABEL[row.kind] }, new Date())]));
 }

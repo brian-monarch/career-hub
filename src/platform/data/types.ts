@@ -130,6 +130,19 @@ export type JobMatch = {
   found_at: string;
 };
 
+export type NotificationRow = {
+  id: string;
+  kind: "jobs" | "email" | "status" | "task";
+  title: string;
+  body: string | null;
+  url: string;
+  created_at: string;
+  read_at: string | null;
+};
+
+/** A follow-up is an interactions row with a next action and a due date. */
+export type FollowUp = { id: string; posting_id: string | null; next_action: string; next_action_due: string };
+
 export type SearchProfileRow = {
   headline: string | null;
   target_titles: string[];
