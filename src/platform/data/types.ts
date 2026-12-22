@@ -69,7 +69,9 @@ export type Stage = (typeof STAGES)[number] | (typeof ARCHIVE_STAGES)[number];
 export type Company = {
   id: string;
   name: string;
+  /** Industry group on the Watchlist page. See shared/watchlist.ts for this and location_policy. */
   segment: string | null;
+  location_policy: string | null;
   watchlist: boolean;
   careers_url: string | null;
   ats: "greenhouse" | "lever" | "ashby" | "workday" | "other" | null;

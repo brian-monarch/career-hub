@@ -3,7 +3,9 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { detectAts, SearchProfileSchema, type AtsConfig, type AtsKind } from "../shared/jobs.js";
+import { writePlaces } from "../shared/watchlist.js";
 import { ADAPTERS } from "./ats.js";
+import { FILING_RULES, FilingFields } from "./organize.js";
 
 const MODEL = "claude-opus-5-5";
 /** At most this many suggested companies are scanned at once; the rest wait for a removal. */
@@ -18,6 +20,7 @@ const SuggestionSchema = z.object({
       reason: z.string().describe("One plain sentence: why it fits his culture, reputation, location and role priorities."),
       careers_url: z.string().nullable().describe("The public job board URL if you know it (Greenhouse, Lever, Ashby or myworkdayjobs.com), else null."),
       board_slug: z.string().nullable().describe("Best guess at its Greenhouse/Lever/Ashby board slug, e.g. 'instacart', else null."),
+      ...FilingFields,
     }),
   ),
 });
@@ -83,7 +86,10 @@ export async function suggestCompanies(db: SupabaseClient, userId: string): Prom
 - culture and reputation: well respected, high performing, good places to work
 - location: headquarters or a real office in his metro, or a strong remote-hiring record
 - his role and domain priorities: a product organization large enough to have Director-level product roles, ideally in his domains
-Prefer companies whose public job board runs on Greenhouse, Lever, Ashby or Workday, and give the board URL or slug when you know it. Do not suggest companies he already has or removed. Mix close matches with a few that fit through his boosts.`,
+Prefer companies whose public job board runs on Greenhouse, Lever, Ashby or Workday, and give the board URL or slug when you know it. Do not suggest companies he already has or removed. Mix close matches with a few that fit through his boosts.
+
+Also file each company for his list, and be conservative about its location.
+${FILING_RULES}`,
     messages: [
       {
         role: "user",
@@ -114,6 +120,8 @@ Prefer companies whose public job board runs on Greenhouse, Lever, Ashby or Work
       careers_url: board.careers_url,
       ats: board.ats,
       ats_config: board.ats_config,
+      segment: c.group,
+      location_policy: writePlaces({ local: c.twin_cities, remote: c.us_remote }),
     });
     if (!insErr) added.push({ name: c.name, reason });
   }
