@@ -147,6 +147,13 @@ export async function jsearchCompanies(
   return found as (SourcedJob & { company_id: string })[];
 }
 
+/** Finds one posting by his "role at company" note (one request). Callers check the employer. */
+export async function jsearchLookup(query: string): Promise<SourcedJob[]> {
+  const key = process.env.JSEARCH_API_KEY;
+  if (!key) return [];
+  return (await jsearchOnce(key, { query, datePosted: "month", label: `"${query}"` })).map((j) => toSourced(j));
+}
+
 export async function adzuna(p: SearchProfile): Promise<SourcedJob[]> {
   const id = process.env.ADZUNA_APP_ID;
   const key = process.env.ADZUNA_APP_KEY;
