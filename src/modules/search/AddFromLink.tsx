@@ -39,7 +39,7 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
   const needsName = noRead && !hintFromUrl(url);
   const hint = role.trim() && company.trim() ? `${role.trim()} at ${company.trim()}` : role.trim() || company.trim();
   const hasText = pasting && text.trim().length >= MIN_TEXT;
-  const canSubmit = ready && !busy && (hasText || (Boolean(link) && (!needsName || Boolean(role.trim() && company.trim()))));
+  const canSubmit = ready && !busy && (pasting ? hasText : Boolean(link) && (!needsName || Boolean(role.trim() && company.trim())));
 
   function clearResult() {
     setProblem("");
@@ -84,13 +84,22 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
         const already = await findInPipeline(link);
         if (already) return setExisting(already);
       }
-      if (hasText) return save({ link, text: text.trim().slice(0, 60000) });
+      if (hasText) return save({ link, text: text.trim().slice(0, 60000), typed: { role: role.trim(), company: company.trim() } });
       setBusy(noRead ? "Looking for the original posting… (up to a minute)" : "Reading the posting…");
       const res = await readJobLink(url.trim(), hint);
       if (res.status === "read") return save({ link, text: res.posting.description, found: res.posting });
       if (res.status === "choose") return setChoices(res.postings);
       setProblem(res.message);
+      if (res.next === "paste") setPasting(true);
     });
+  }
+
+  async function pasteFromClipboard() {
+    try {
+      setText(await navigator.clipboard.readText());
+    } catch {
+      setProblem("Your browser didn't allow that. Tap in the box and paste instead.");
+    }
   }
 
   function pick(p: LinkedPosting) {
@@ -161,7 +170,18 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
         )}
         {pasting && (
           <div>
-            <Label htmlFor="job-text">Job description</Label>
+            <p className="mb-3 text-xs text-stone-300">
+              {link ? (
+                <a href={link} target="_blank" rel="noreferrer" className="text-brass-300 hover:underline">Open the posting ↗</a>
+              ) : (
+                "Open the posting"
+              )}
+              , select all, copy, then come back and paste. The whole page is fine: extra text is ignored.
+            </p>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="job-text">Page text</Label>
+              <Button type="button" variant="secondary" className="mb-1.5 px-3 py-1 text-xs" disabled={Boolean(busy)} onClick={pasteFromClipboard}>Paste</Button>
+            </div>
             <textarea id="job-text" className="field text-sm" rows={8} value={text} disabled={Boolean(busy)} onChange={(e) => setText(e.target.value)} />
           </div>
         )}
@@ -169,7 +189,7 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
           {busy ? "Working…" : toPipeline ? "Score and add to pipeline" : "Score and add"}
         </Button>
         <button type="button" className="cursor-pointer text-xs text-stone-400 hover:text-stone-200" onClick={() => setPasting((v) => !v)}>
-          {pasting ? "Use just the link" : "Paste the description instead"}
+          {pasting ? "Use just the link" : "Paste the page text instead"}
         </button>
       </form>
 
@@ -203,7 +223,7 @@ export function AddFromLink({ toPipeline = false }: { toPipeline?: boolean }) {
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-xs text-stone-500">None of these? Change the role and company, or paste the description.</p>
+            <p className="mt-2 text-xs text-stone-500">None of these? Change the role and company, or paste the page text.</p>
           </div>
         )}
         {done && <Result done={done} adding={promote.isPending} onAdd={() => run(async () => setDone({ ...done, postingId: (await promote.mutateAsync(done.match)).id }))} />}
