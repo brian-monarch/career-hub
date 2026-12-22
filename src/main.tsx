@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -15,6 +15,8 @@ import { supabaseConfigured } from "@/platform/data/supabase";
 import { AppShell } from "@/platform/ui/AppShell";
 import { HOME_PATH, modules } from "@/modules/registry";
 
+const NotificationsPage = lazy(() => import("@/modules/notifications/NotificationsPage").then((m) => ({ default: m.NotificationsPage })));
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } });
 
 function App() {
@@ -29,6 +31,7 @@ function App() {
         {modules.map((m) => (
           <Route key={m.path} path={m.path} element={m.element} />
         ))}
+        <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
       </Route>
     </Routes>

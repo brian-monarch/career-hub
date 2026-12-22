@@ -14,6 +14,7 @@ src/
     library/       every base resume version and the resumes / letters used for each role, with the files sent
     search/        discover (scan + add from a link + fit score), pipeline Kanban, watchlist, preferences
     coach/         mock interview, rubric feedback, progress
+    notifications/ bell, history and phone push
     stories/       story bank in the executive arc, archetype coverage, story builder
   modules/registry.tsx   one entry per module; drives nav and routes
 shared/            schemas shared by the browser and the API (coach rubric, fit score, job-board detection)
@@ -28,6 +29,7 @@ api/tailor.ts      tailors the base resume or writes a cover letter for a pipeli
 api/inbound-email.ts  receives forwarded job alert emails (via workers/email-ingest.js on Cloudflare) and adds the jobs to Discover
 api/daily-digest.ts   builds the daily summary email the Gmail sync script sends (shared/digest.ts)
 api/email-status.ts   receives job-search mail from the Gmail sync script (shared/gmailSyncScript.ts) and updates the Pipeline
+api/notifications.ts  turns phone push on or off, and the daily check for follow-ups due (server/notify.ts, shared/notices.ts)
 supabase/migrations/   SQL schema (all v1 tables, RLS on every table)
 ```
 
@@ -88,6 +90,19 @@ Career Hub stores the sender, subject and a one-line summary, never the email bo
 ### Daily summary email
 
 The same script has a daily trigger (`sendDailyEmail`, around noon in the script's time zone). It calls `api/daily-digest.ts` with the sync key and sends the result to you from your own Gmail, labeled **Career Hub**, with a steady subject (`Career Hub daily · <date> · N new roles, N actions`) so a filter or assistant can pick it up. It lists roles released to Discover in the last day, active Pipeline counts by stage, and what needs action: offers, interviews in the next 7 days, follow-ups due, Gmail suggestions waiting, and roles with no move in 10+ days. The text lives in `shared/digest.ts`. Scripts made before this existed: paste the new script and run `setupDailyEmail` once.
+
+## How notifications work
+
+The bell opens `/notifications`: the last 90 days of what happened. The number on it is what you haven't read. **Turn on push** there sends the same notices to that phone or computer (on iPhone, add Career Hub to the Home Screen first and open it from there). Four things notify, each once:
+
+- **New roles**: the job feed released roles to Discover.
+- **Company email**: the Gmail sync read a message about an application, or a recruiter's note.
+- **Status change**: an email moved a Pipeline role. Moves you make yourself don't notify you.
+- **To do**: a follow-up you set on a role is due, or a role has had no change in 10 days.
+
+Pushes are grouped by topic and held from 9 PM to 7 AM Central. They go out right after each hourly Gmail check and the job feed; a daily Vercel Cron after 7 AM covers days when the script is off. The keys that sign pushes are made on first use and kept in a server-only table, so there is nothing to configure beyond the migration.
+
+Vercel's Hobby plan allows 12 functions per deployment and `api/` now has 12: add the next endpoint to an existing file, or upgrade.
 
 ## Setup
 

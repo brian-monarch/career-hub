@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { ErrorBoundary, PageLoading } from "@/platform/ui/ErrorBoundary";
 import { modules } from "@/modules/registry";
+import { NotificationBell } from "@/modules/notifications/NotificationBell";
 import { signOut, useAuth } from "@/platform/auth/AuthProvider";
 
 export function AppShell() {
@@ -14,8 +15,9 @@ export function AppShell() {
   return (
     <div className="min-h-screen md:grid md:grid-cols-[220px_1fr]">
       <aside className="border-b border-stone-700 bg-navy-900/60 md:min-h-screen md:border-b-0 md:border-r">
-        <div className="px-5 py-5">
-          <img src="/brand/horizontal-dark.svg" alt="Monarch Career Hub" className="h-10 w-auto" />
+        <div className="flex items-center justify-between gap-2 py-5 pl-5 pr-3">
+          <img src="/brand/horizontal-dark.svg" alt="Monarch Career Hub" className="h-10 w-auto min-w-0" />
+          <NotificationBell />
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-col md:gap-5 md:pb-0">
           {groups.map((group) => (

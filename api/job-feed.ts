@@ -6,6 +6,8 @@ import { triage } from "../server/triage.js";
 import { adminClient, ownerUserId } from "../server/admin.js";
 import { json, requireUser, secretMatches } from "../server/http.js";
 import { scoreFit } from "../server/score.js";
+import { addNotices, runNotices, tryNotify } from "../server/notify.js";
+import { jobsNotice } from "../shared/notices.js";
 import { reasonTunesScoring } from "../shared/jobs-util.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -125,7 +127,9 @@ async function runFeed(db: SupabaseClient, userId: string, trigger: "schedule" |
       await triageHeld(db, userId, profile, stats);
       await scoreBest(db, userId, profile, stats, started);
       const limits = { daily: (profileRow?.daily_new_limit as number | undefined) ?? 5, min: (profileRow?.release_min_score as number | undefined) ?? 6 };
-      await release(db, userId, limits, stats);
+      await release(db, userId, limits, stats, run.id);
+      const failed = await tryNotify(() => runNotices(db, userId));
+      if (failed) stats.errors.push(failed);
     }
   } catch (err) {
     stats.errors.push((err as Error).message);
@@ -371,7 +375,7 @@ function centralMidnight(): string {
 }
 
 /** Moves the best held roles into the review queue, up to the daily limit, only at or above the minimum score. */
-async function release(db: SupabaseClient, userId: string, limits: { daily: number; min: number }, stats: RunStats) {
+async function release(db: SupabaseClient, userId: string, limits: { daily: number; min: number }, stats: RunStats, runId: string) {
   const { count } = await db
     .from("job_matches")
     .select("id", { count: "exact", head: true })
@@ -381,7 +385,7 @@ async function release(db: SupabaseClient, userId: string, limits: { daily: numb
   if (room <= 0) return;
   const { data, error } = await db
     .from("job_matches")
-    .select("id")
+    .select("id, title, company_name, fit_score")
     .eq("user_id", userId)
     .eq("status", "held")
     .gte("fit_score", limits.min)
@@ -395,4 +399,6 @@ async function release(db: SupabaseClient, userId: string, limits: { daily: numb
   const { error: upErr } = await db.from("job_matches").update({ status: "new", released_at: new Date().toISOString() }).in("id", ids);
   if (upErr) throw new Error(upErr.message);
   stats.released = ids.length;
+  const roles = data.map((r) => ({ id: r.id as string, title: r.title as string, company: r.company_name as string, fit: r.fit_score as number | null }));
+  await tryNotify(() => addNotices(db, userId, [jobsNotice(runId, roles)]));
 }

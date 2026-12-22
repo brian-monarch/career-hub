@@ -8,6 +8,7 @@ import { ARCHIVE_STAGES, STAGES, type Posting, type Stage } from "@/platform/dat
 import { useAddPosting, useMovePosting, usePostings, useUpdatePosting } from "./data";
 import { AddFromLink } from "./AddFromLink";
 import { FitBadge, FitDetail, formatComp } from "./FitDetail";
+import { FollowUps } from "./FollowUps";
 import { EmailUpdatesPanel, PostingEmailHistory } from "./EmailUpdates";
 
 const STAGE_LABEL: Record<Stage, string> = {
@@ -215,6 +216,8 @@ function PostingDrawer({ posting: p, onClose }: { posting: Posting; onClose: () 
           <Label htmlFor="notes">Notes</Label>
           <textarea id="notes" className="field text-sm" rows={5} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (p.notes ?? "") && update.mutate({ id: p.id, notes })} />
         </div>
+
+        <FollowUps postingId={p.id} />
 
         <PostingEmailHistory postingId={p.id} />
 
