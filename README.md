@@ -69,7 +69,7 @@ Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you pre
 4. Pre-screens held roles cheaply (Claude Haiku), then fully scores the 12 most promising (Claude Opus) against your Preferences and recent dismiss reasons.
 5. Releases your best few into the review queue: up to **New roles per day** (default 5) at or above **Lowest fit to show** (default 6), both in Preferences. Everything else waits under **Held back** and can win a later day's slots until it is 21 days old.
 
-`api/company-suggest.ts` runs weekly (and from **Find similar companies** on Watchlist): Claude proposes companies like your watchlist on culture, reputation, location and role/domain fit; only those whose job board answers are added, marked Suggested. Removed companies are never suggested again. LinkedIn itself is never scraped.
+`api/company-suggest.ts` runs weekly (and from **Find similar companies** on Watchlist): Claude proposes companies like your watchlist on culture, reputation, location and role/domain fit; only those whose job board answers are added, marked Suggested. Removed companies are never suggested again. The Watchlist page groups companies by industry and tags them Twin Cities, Remote or Office elsewhere (`shared/watchlist.ts`, stored in `companies.segment` and `companies.location_policy`). New companies are sorted when added, with a daily catch-up (`server/organize.ts`); change either with **Edit** on a company. LinkedIn itself is never scraped.
 
 Each run is logged in `feed_runs` and summarized above the Discover table.
 

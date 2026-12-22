@@ -196,6 +196,15 @@ export function useSuggestCompanies() {
   });
 }
 
+/** Gives companies without a group or location tags both. */
+export function useOrganizeCompanies() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => callApi<{ organized: number; remaining: number }>("/api/company-suggest", { action: "organize" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["companies"] }),
+  });
+}
+
 /** Runs the same job as the daily schedule: clean up, scan the watchlist, add new roles, score them. */
 export function useRunFeed() {
   const qc = useQueryClient();

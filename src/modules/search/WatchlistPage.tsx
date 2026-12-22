@@ -1,11 +1,30 @@
 import { useState, type FormEvent } from "react";
 import { detectAts } from "@shared/jobs-util";
+import { GROUPS, groupCompanies, isSorted, matchesPlace, readPlaces, UNSORTED, writePlaces, type PlaceFilter } from "@shared/watchlist";
 import { Button } from "@/platform/ui/Button";
 import { Card, Empty, Label, PageHeader } from "@/platform/ui/primitives";
 import type { Company } from "@/platform/data/types";
-import { useCompanies, useSaveCompany, useSuggestCompanies } from "./data";
+import { useCompanies, useOrganizeCompanies, useSaveCompany, useSuggestCompanies } from "./data";
 
 const ATS_LABEL: Record<string, string> = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", other: "Job sites" };
+
+const FILTERS: { key: PlaceFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "local", label: "Twin Cities" },
+  { key: "remote", label: "Remote" },
+];
+
+const OPEN_KEY = "watchlist-open-groups";
+
+/** Which groups are expanded, remembered on this device. */
+function loadOpen(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 export function WatchlistPage() {
   const { data: companies = [], isLoading } = useCompanies();
@@ -16,6 +35,21 @@ export function WatchlistPage() {
   const save = useSaveCompany();
   const [moved, setMoved] = useState<Company | null>(null);
   const undo = useSaveCompany();
+  const organize = useOrganizeCompanies();
+  const [filter, setFilter] = useState<PlaceFilter>("all");
+  const [open, setOpenState] = useState<string[]>(loadOpen);
+  const groups = groupCompanies(watch.filter((c) => matchesPlace(c.location_policy, filter)));
+  const unsorted = [...watch, ...suggested].filter((c) => !isSorted(c)).length;
+  const allOpen = groups.length > 0 && groups.every((g) => open.includes(g.name));
+
+  function setOpen(next: string[]) {
+    setOpenState(next);
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+    } catch {
+      /* private browsing: just not remembered */
+    }
+  }
 
   async function addBulk(e: FormEvent) {
     e.preventDefault();
@@ -30,6 +64,7 @@ export function WatchlistPage() {
       } else await save.mutateAsync({ name, watchlist: true });
     }
     setBulk("");
+    organize.mutate();
   }
 
   const scannable = [...watch, ...suggested].filter((c) => c.ats && c.ats !== "other").length;
@@ -56,7 +91,45 @@ export function WatchlistPage() {
               <p className="eyebrow">
                 {watch.length + suggested.length} companies · {scannable} job boards scanned daily · {watch.length + suggested.length - scannable} searched on job sites
               </p>
-              {watch.map((c) => <CompanyRow key={c.id} company={c} />)}
+              <div className="flex flex-wrap items-center gap-2">
+                <div role="group" aria-label="Filter by location" className="flex flex-wrap gap-2">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      aria-pressed={filter === f.key}
+                      onClick={() => setFilter(f.key)}
+                      className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs transition-colors ${filter === f.key ? "border-sage-400 bg-sage-400/15 text-sage-300" : "border-stone-700 text-stone-400 hover:border-stone-500 hover:text-stone-200"}`}
+                    >
+                      {f.label} <span className="font-mono">{watch.filter((c) => matchesPlace(c.location_policy, f.key)).length}</span>
+                    </button>
+                  ))}
+                </div>
+                {groups.length > 0 && (
+                  <Button variant="ghost" className="ml-auto px-2 py-1 text-xs" onClick={() => setOpen(allOpen ? [] : groups.map((g) => g.name))}>
+                    {allOpen ? "Collapse all" : "Expand all"}
+                  </Button>
+                )}
+              </div>
+              {(unsorted > 0 || organize.isPending) && (
+                <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-stone-400">
+                  <span>
+                    {organize.isPending ? "Sorting new companies into groups…" : `${unsorted} ${unsorted === 1 ? "company needs" : "companies need"} a group or location tags.`}
+                  </span>
+                  {!organize.isPending && <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => organize.mutate()}>Sort now</Button>}
+                </div>
+              )}
+              {organize.error && <p className="text-sm text-terracotta-300">Couldn&apos;t sort: {(organize.error as Error).message}</p>}
+              {groups.length === 0 && <p className="text-sm text-stone-400">No companies with this tag yet.</p>}
+              {groups.map((g) => (
+                <CompanyGroup
+                  key={g.name}
+                  name={g.name}
+                  companies={g.companies}
+                  open={open.includes(g.name)}
+                  onToggle={() => setOpen(open.includes(g.name) ? open.filter((n) => n !== g.name) : [...open, g.name])}
+                />
+              ))}
             </>
           )}
           {suggest.data && (
@@ -77,7 +150,7 @@ export function WatchlistPage() {
               </p>
               {moved && (
                 <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-sage-300">
-                  <span>{moved.name} is now in your watchlist.</span>
+                  <span>{moved.name} is now in your watchlist{moved.segment ? ` under ${moved.segment}` : ""}.</span>
                   <Button
                     variant="ghost"
                     className="px-2 py-1 text-xs"
@@ -105,11 +178,57 @@ export function WatchlistPage() {
   );
 }
 
+function CompanyGroup({ name, companies, open, onToggle }: { name: string; companies: Company[]; open: boolean; onToggle: () => void }) {
+  const id = `group-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+  return (
+    <section>
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={onToggle}
+          className="card flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors hover:border-stone-500"
+        >
+          <svg aria-hidden="true" viewBox="0 0 12 12" className={`h-3 w-3 shrink-0 text-stone-500 transition-transform ${open ? "rotate-90" : ""}`}>
+            <path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className={`shrink-0 font-medium ${name === UNSORTED ? "text-brass-300" : "text-stone-100"}`}>{name}</span>
+          <span className="shrink-0 rounded-full bg-navy-800 px-2 py-0.5 font-mono text-xs text-stone-300">{companies.length}</span>
+          {!open && <span className="hidden min-w-0 truncate text-xs text-stone-500 sm:block">{companies.map((c) => c.name).join(", ")}</span>}
+        </button>
+      </h2>
+      <div id={id} hidden={!open} className="mt-2 space-y-2 border-l border-stone-700 pl-3 sm:ml-5">
+        {open && companies.map((c) => <CompanyRow key={c.id} company={c} />)}
+      </div>
+    </section>
+  );
+}
+
+function PlaceTags({ policy }: { policy: string | null }) {
+  const places = readPlaces(policy);
+  if (!places) return null;
+  const tag = "rounded border px-1.5 py-0.5 text-[11px]";
+  return (
+    <>
+      {places.local && <span className={`${tag} border-terracotta-600 text-terracotta-300`} title="Headquarters or a corporate office in the Twin Cities">Twin Cities</span>}
+      {places.remote && <span className={`${tag} border-steel-300/50 text-steel-300`} title="Hires for some fully remote US roles. Check each posting.">Remote</span>}
+      {!places.local && !places.remote && (
+        <span className={`${tag} border-stone-700 text-stone-500`} title="No Twin Cities office or regular US remote hiring found">Office elsewhere</span>
+      )}
+    </>
+  );
+}
+
 function CompanyRow({ company, onMoved }: { company: Company; onMoved?: (c: Company) => void }) {
   const save = useSaveCompany();
   const [url, setUrl] = useState(company.careers_url ?? "");
   const [editing, setEditing] = useState(false);
   const detected = url ? detectAts(url) : null;
+  const places = readPlaces(company.location_policy) ?? { local: false, remote: false };
+
+  /** Moving a company to another group or changing a tag saves right away. */
+  const file = (patch: Partial<Company>) => save.mutate({ id: company.id, name: company.name, ...patch });
 
   async function saveUrl() {
     await save.mutateAsync({
@@ -126,6 +245,7 @@ function CompanyRow({ company, onMoved }: { company: Company; onMoved?: (c: Comp
     <div className="card p-4">
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-medium text-stone-100">{company.name}</span>
+        <PlaceTags policy={company.location_policy} />
         {company.ats && company.ats !== "other" ? (
           <span className="rounded border border-sage-600 px-1.5 py-0.5 text-[11px] text-sage-300">{ATS_LABEL[company.ats]}</span>
         ) : (
@@ -154,7 +274,7 @@ function CompanyRow({ company, onMoved }: { company: Company; onMoved?: (c: Comp
               Add to watchlist
             </Button>
           )}
-          {!editing && <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(true)}>{company.careers_url ? "Edit" : "Add careers page"}</Button>}
+          {!editing && <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(true)}>Edit</Button>}
           <Button
             variant="ghost"
             className="px-2 py-1 text-xs"
@@ -168,14 +288,39 @@ function CompanyRow({ company, onMoved }: { company: Company; onMoved?: (c: Comp
       {save.error && <p className="mt-2 text-xs text-terracotta-300">Couldn&apos;t save: {(save.error as Error).message}</p>}
       {editing && (
         <div className="mt-3 flex flex-wrap gap-2">
+          <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 text-sm text-stone-300">
+            <select
+              aria-label="Group"
+              className="field w-auto text-sm"
+              value={(GROUPS as readonly string[]).includes(company.segment ?? "") ? company.segment! : ""}
+              disabled={save.isPending}
+              onChange={(e) => file({ segment: e.target.value })}
+            >
+              <option value="" disabled>Choose a group</option>
+              {GROUPS.map((g) => <option key={g}>{g}</option>)}
+            </select>
+            {([["local", "Twin Cities"], ["remote", "Remote"]] as const).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-[var(--color-sage-400)]"
+                  checked={places[key]}
+                  disabled={save.isPending}
+                  onChange={(e) => file({ location_policy: writePlaces({ ...places, [key]: e.target.checked }) })}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
           <input
-            className="field flex-1 text-sm"
+            aria-label="Careers page URL"
+            className="field min-w-48 flex-1 text-sm"
             placeholder="Careers page URL, e.g. https://company.wd5.myworkdayjobs.com/Careers"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
           />
-          <Button variant="secondary" onClick={saveUrl} disabled={save.isPending}>Save</Button>
-          <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+          <Button variant="secondary" onClick={saveUrl} disabled={save.isPending}>Save careers page</Button>
+          <Button variant="ghost" onClick={() => { setUrl(company.careers_url ?? ""); setEditing(false); }}>Close</Button>
           {url && (
             <p className={`w-full text-xs ${detected ? "text-sage-300" : "text-stone-500"}`}>
               {detected ? `${ATS_LABEL[detected.ats]} board detected. It will be scanned.` : "Not a board we can read directly. It will be searched by name on the job sites instead."}
