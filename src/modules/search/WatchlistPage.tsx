@@ -14,6 +14,8 @@ export function WatchlistPage() {
   const suggest = useSuggestCompanies();
   const [bulk, setBulk] = useState("");
   const save = useSaveCompany();
+  const [moved, setMoved] = useState<Company | null>(null);
+  const undo = useSaveCompany();
 
   async function addBulk(e: FormEvent) {
     e.preventDefault();
@@ -21,7 +23,10 @@ export function WatchlistPage() {
     for (const name of names) {
       const existing = companies.find((c) => c.name.toLowerCase() === name.toLowerCase());
       if (existing) {
-        if (!existing.watchlist) await save.mutateAsync({ id: existing.id, name: existing.name, watchlist: true });
+        // Typing a suggested company's name counts as adding it, so it leaves Suggested too.
+        if (!existing.watchlist || existing.origin === "suggested") {
+          await save.mutateAsync({ id: existing.id, name: existing.name, watchlist: true, origin: "manual" });
+        }
       } else await save.mutateAsync({ name, watchlist: true });
     }
     setBulk("");
@@ -63,14 +68,28 @@ export function WatchlistPage() {
             </p>
           )}
           {suggest.error && <p className="text-sm text-terracotta-300">{(suggest.error as Error).message}</p>}
-          {suggested.length > 0 && (
+          {(suggested.length > 0 || moved) && (
             <div className="space-y-3 pt-4">
               <p className="eyebrow">Suggested · {suggested.length}</p>
               <p className="-mt-1 text-xs text-stone-500">
                 Similar to your list on culture, reputation, location and role fit. Refreshed weekly; only companies with a job board we can scan are added.
-                Remove any that miss and they won&apos;t be suggested again.
+                Add the ones you like to your watchlist. Remove any that miss and they won&apos;t be suggested again.
               </p>
-              {suggested.map((c) => <CompanyRow key={c.id} company={c} />)}
+              {moved && (
+                <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-sage-300">
+                  <span>{moved.name} is now in your watchlist.</span>
+                  <Button
+                    variant="ghost"
+                    className="px-2 py-1 text-xs"
+                    disabled={undo.isPending}
+                    onClick={() => undo.mutate({ id: moved.id, name: moved.name, origin: "suggested" }, { onSuccess: () => setMoved(null) })}
+                  >
+                    Undo
+                  </Button>
+                  {undo.error && <span className="text-terracotta-300">Couldn&apos;t undo: {(undo.error as Error).message}</span>}
+                </div>
+              )}
+              {suggested.map((c) => <CompanyRow key={c.id} company={c} onMoved={setMoved} />)}
             </div>
           )}
         </div>
@@ -86,7 +105,7 @@ export function WatchlistPage() {
   );
 }
 
-function CompanyRow({ company }: { company: Company }) {
+function CompanyRow({ company, onMoved }: { company: Company; onMoved?: (c: Company) => void }) {
   const save = useSaveCompany();
   const [url, setUrl] = useState(company.careers_url ?? "");
   const [editing, setEditing] = useState(false);
@@ -117,6 +136,24 @@ function CompanyRow({ company }: { company: Company }) {
         {company.origin === "suggested" && <span className="rounded border border-brass-300/50 px-1.5 py-0.5 text-[11px] text-brass-300">Suggested</span>}
         {company.last_scanned_at && <span className="text-xs text-stone-500">scanned {new Date(company.last_scanned_at).toLocaleDateString()}</span>}
         <div className="ml-auto flex gap-1">
+          {company.origin === "suggested" && (
+            <Button
+              variant="secondary"
+              className="px-2 py-1 text-xs"
+              disabled={save.isPending}
+              onClick={async () => {
+                // The page unmounts this row once the list refreshes, so report the move from here, not a mutate callback.
+                try {
+                  await save.mutateAsync({ id: company.id, name: company.name, watchlist: true, origin: "manual" });
+                  onMoved?.(company);
+                } catch {
+                  /* shown below the row */
+                }
+              }}
+            >
+              Add to watchlist
+            </Button>
+          )}
           {!editing && <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(true)}>{company.careers_url ? "Edit" : "Add careers page"}</Button>}
           <Button
             variant="ghost"
@@ -128,6 +165,7 @@ function CompanyRow({ company }: { company: Company }) {
         </div>
       </div>
       {company.suggest_reason && <p className="mt-2 text-xs text-stone-400">{company.suggest_reason}</p>}
+      {save.error && <p className="mt-2 text-xs text-terracotta-300">Couldn&apos;t save: {(save.error as Error).message}</p>}
       {editing && (
         <div className="mt-3 flex flex-wrap gap-2">
           <input
