@@ -134,29 +134,41 @@ function PostingCard({ posting: p, dragging, onDragStart, onClick }: { posting: 
         </div>
         {p.fit_score != null && <span className="font-mono text-xs text-stone-300">{p.fit_score}</span>}
       </div>
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <p className={`font-mono text-[11px] ${stale ? "text-terracotta-300" : "text-stone-500"}`}>
-          {days}d in {STAGE_LABEL[p.stage].toLowerCase()}
-        </p>
-        <StageMenu posting={p} />
-      </div>
+      <StageMenu posting={p} days={days} stale={stale} />
     </div>
   );
 }
 
-/** Moves a card without dragging: works on a phone and with the keyboard. */
-function StageMenu({ posting: p }: { posting: Posting }) {
+/**
+ * The card's footer: stage on the left, days in it on the right. The whole row opens the picker,
+ * so a card moves without dragging (phone, keyboard). A transparent native select sits over the
+ * styled row: it keeps the phone's own picker, can't outgrow the card, and its 16px text stops
+ * iOS from zooming the page on focus.
+ */
+function StageMenu({ posting: p, days, stale }: { posting: Posting; days: number; stale: boolean }) {
   const move = useMovePosting();
   return (
-    <select
-      aria-label={`Move ${p.title} to another stage`}
-      className="max-w-[7.5rem] cursor-pointer rounded border border-stone-700 bg-navy-950 px-1 py-0.5 text-[11px] text-stone-400 hover:text-stone-200"
-      value={p.stage}
+    <div
       onClick={(e) => e.stopPropagation()}
-      onChange={(e) => move.mutate({ id: p.id, stage: e.target.value as Stage })}
+      className="relative -mx-3 -mb-3 mt-3 flex min-h-11 items-center gap-1.5 rounded-b-md border-t border-stone-700/60 px-3 text-xs text-stone-400 transition-colors duration-150 hover:bg-navy-800/60 hover:text-stone-200 has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-brass-300 md:min-h-8"
     >
-      {[...STAGES, ...ARCHIVE_STAGES].map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
-    </select>
+      <span aria-hidden className="truncate">{STAGE_LABEL[p.stage]}</span>
+      <svg aria-hidden viewBox="0 0 12 12" className="size-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 4.5 6 7.5 9 4.5" />
+      </svg>
+      <span className={`ml-auto shrink-0 font-mono text-[11px] ${stale ? "text-terracotta-300" : "text-stone-500"}`}>
+        {days}d<span className="sr-only"> in {STAGE_LABEL[p.stage].toLowerCase()}</span>
+      </span>
+      <select
+        aria-label={`Move ${p.title} to another stage`}
+        title={`${days} ${days === 1 ? "day" : "days"} in ${STAGE_LABEL[p.stage].toLowerCase()}. Click to move.`}
+        className="absolute inset-0 size-full cursor-pointer appearance-none bg-navy-900 text-base text-stone-200 opacity-0 md:text-xs"
+        value={p.stage}
+        onChange={(e) => move.mutate({ id: p.id, stage: e.target.value as Stage })}
+      >
+        {[...STAGES, ...ARCHIVE_STAGES].map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+      </select>
+    </div>
   );
 }
 
