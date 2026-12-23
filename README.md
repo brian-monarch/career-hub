@@ -93,7 +93,7 @@ LinkedIn is never read directly, so saved jobs and alerts arrive through the ema
 
 - **Alert roles** with a product leadership title are held back, screened and scored by the next feed run like any other source.
 - **Saved roles** go straight to the review queue, on top of the daily limit, whatever their title. One already held back moves up. A saved job only arrives when LinkedIn sends a reminder that lists it.
-- The emails don't include descriptions. Each feed run looks up to 6 of these roles on the company's own job board or by web search for two days, then scores the ones it found. The rest stay unscored: add them from the link or paste the text.
+- The emails don't include descriptions. Each feed run looks for up to 9 of these roles on the company's own job board or by web search, then scores the ones it found. Roles not tried yet go first; one that wasn't found is retried when there is room, until it is two days old. The rest stay unscored: add them from the link or paste the text.
 
 Scripts made before this existed: paste `LINKEDIN_SCRIPT` (`shared/linkedinEmail.ts`) at the end and run `setupLinkedInJobs` once.
 

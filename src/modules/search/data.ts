@@ -97,11 +97,11 @@ async function listMatches(build: (cols: string) => PromiseLike<{ data: unknown;
   return unwrap<JobMatch[]>(res as { data: JobMatch[] | null; error: { message: string } | null });
 }
 
-/** A role's full description, loaded when it's needed (scoring, adding to the pipeline). */
+/** A role's full description, loaded when it's needed (scoring, adding to the pipeline). Empty means the feed looked and found none. */
 export async function loadDescription(m: Pick<JobMatch, "id" | "description">): Promise<string | null> {
-  if (m.description !== undefined) return m.description;
+  if (m.description !== undefined) return m.description || null;
   const row = unwrap<{ description: string | null }>(await supabase.from("job_matches").select("description").eq("id", m.id).single());
-  return row.description;
+  return row.description || null;
 }
 
 export const descriptionLength = (m: Pick<JobMatch, "description" | "description_len">) => m.description_len ?? m.description?.length ?? 0;
