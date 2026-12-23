@@ -326,7 +326,7 @@ async function triageHeld(db: SupabaseClient, userId: string, profile: SearchPro
 async function scoreBest(db: SupabaseClient, userId: string, profile: SearchProfile, stats: RunStats, started: number) {
   const cols = "id, title, company_name, url, location, description";
   const [queued, held] = await Promise.all([
-    db.from("job_matches").select(cols).eq("user_id", userId).eq("status", "new").is("fit_score", null).not("description", "is", null).limit(20),
+    db.from("job_matches").select(cols).eq("user_id", userId).eq("status", "new").is("fit_score", null).gt("description", "").limit(20),
     db
       .from("job_matches")
       .select(cols)
@@ -334,7 +334,7 @@ async function scoreBest(db: SupabaseClient, userId: string, profile: SearchProf
       .eq("status", "held")
       .is("fit_score", null)
       .gte("triage_score", MIN_TRIAGE_FOR_SCORE)
-      .not("description", "is", null)
+      .gt("description", "")
       .order("triage_score", { ascending: false })
       .order("found_at", { ascending: false })
       .limit(MAX_SCORES_PER_RUN * 2),
