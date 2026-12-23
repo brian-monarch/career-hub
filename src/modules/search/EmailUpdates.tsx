@@ -209,6 +209,7 @@ export function GmailSyncCard() {
         A small script in your own Google account checks Gmail every hour for application confirmations, interview requests,
         rejections and offers, and sends only those to Career Hub. Claude reads each one and updates the matching role on
         your Pipeline. Career Hub keeps the sender, subject and a one-line summary, never the email itself. The same script
+        also picks up LinkedIn&apos;s job alert and saved-job emails and adds their roles to Discover, and it
         emails you a short Career Hub summary around noon each day: new roles, your pipeline by stage, and what needs action.
       </p>
 

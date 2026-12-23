@@ -1,5 +1,6 @@
 import { DIGEST_LABEL } from "./digest.js";
 import { GMAIL_QUERY } from "./emailStatus.js";
+import { LINKEDIN_SCRIPT } from "./linkedinEmail.js";
 
 /**
  * The Google Apps Script each user pastes into script.google.com (their own Google account).
@@ -29,6 +30,7 @@ function setup() {
   ScriptApp.newTrigger("syncJobEmail").timeBased().everyHours(1).create();
   setupDailyEmail();
   syncJobEmail();
+  setupLinkedInJobs();
 }
 
 /** Installs (or reinstalls) only the daily email, around noon. Safe to run again. */
@@ -109,5 +111,6 @@ function syncJobEmail() {
   props.setProperty("lastSync", String(startedAt));
   console.log("Sent " + messages.length + " job emails to Career Hub.");
 }
-`;
+
+${LINKEDIN_SCRIPT}`;
 }

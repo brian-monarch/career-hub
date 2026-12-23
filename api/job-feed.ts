@@ -8,6 +8,8 @@ import { json, requireUser, secretMatches } from "../server/http.js";
 import { scoreFit } from "../server/score.js";
 import { addNotices, runNotices, tryNotify } from "../server/notify.js";
 import { jobsNotice } from "../shared/notices.js";
+import { fillDescriptions } from "../server/linkedinEmail.js";
+import { SAVED_VIA } from "../shared/linkedinEmail.js";
 import { reasonTunesScoring } from "../shared/jobs-util.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -32,6 +34,8 @@ const BOARD_STALE_MS = 36 * 3_600_000;
 const SCORE_CONCURRENCY = 4;
 /** Stop starting new scores after this long, so the run finishes inside maxDuration. */
 const SCORE_DEADLINE_MS = 230_000;
+/** Stop starting description lookups after this long, to leave time for scoring. */
+const LOOKUP_DEADLINE_MS = 130_000;
 
 type RunStats = {
   companies_scanned: number;
@@ -127,6 +131,9 @@ async function runFeed(db: SupabaseClient, userId: string, trigger: "schedule" |
     if (profile && !process.env.ANTHROPIC_API_KEY) stats.errors.push("Scoring skipped: ANTHROPIC_API_KEY is not set.");
     else if (profile) {
       await triageHeld(db, userId, profile, stats);
+      await fillDescriptions(db, userId, MIN_TRIAGE_FOR_SCORE, started + LOOKUP_DEADLINE_MS).catch((err: Error) =>
+        stats.errors.push(`Looking up LinkedIn roles: ${err.message}`),
+      );
       await scoreBest(db, userId, profile, stats, started);
       const limits = { daily: (profileRow?.daily_new_limit as number | undefined) ?? 5, min: (profileRow?.release_min_score as number | undefined) ?? 6 };
       await release(db, userId, limits, stats, run.id);
@@ -386,7 +393,9 @@ async function release(db: SupabaseClient, userId: string, limits: { daily: numb
     .from("job_matches")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
-    .gte("released_at", centralMidnight());
+    .gte("released_at", centralMidnight())
+    // Roles he saved on LinkedIn come on top of the daily limit.
+    .or(`via.is.null,via.neq."${SAVED_VIA}"`);
   const room = limits.daily - (count ?? 0);
   if (room <= 0) return;
   const { data, error } = await db

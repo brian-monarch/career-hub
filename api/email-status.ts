@@ -5,6 +5,8 @@ import { z } from "zod";
 import { adminClient } from "../server/admin.js";
 import { badRequest, json } from "../server/http.js";
 import { profileForSyncToken } from "../server/syncToken.js";
+import { ingestLinkedInEmail } from "../server/linkedinEmail.js";
+import { linkedInEmailKind } from "../shared/linkedinEmail.js";
 import { addNotices, runNotices, tryNotify } from "../server/notify.js";
 import { emailNotice } from "../shared/notices.js";
 import { decide, EMAIL_KINDS, KIND_LABEL, type PipelineStage } from "../shared/emailStatus.js";
@@ -63,6 +65,7 @@ Match to a pipeline role only on the hiring company (allow brand vs legal name, 
  * Each new message is read by Claude and either moves the matched pipeline role (confident + forward +
  * auto-apply on; one-click Undo in the app) or becomes a suggestion on the Pipeline page.
  * Only sender, subject and a one-line summary are kept; email bodies are never stored.
+ * LinkedIn's job alerts and saved-job reminders come here too; their roles go to Discover (server/linkedinEmail.ts).
  */
 export async function POST(request: Request): Promise<Response> {
   if (!process.env.ANTHROPIC_API_KEY) return json(500, { error: "ANTHROPIC_API_KEY is not set on this deploy." });
@@ -85,7 +88,7 @@ export async function POST(request: Request): Promise<Response> {
     : { data: [] };
   const seenIds = new Set((seen ?? []).map((r) => r.gmail_id as string));
   const fresh = parsed.data.messages.filter((m) => !seenIds.has(m.id));
-  const counts = { received: ids.length, read: fresh.length, applied: 0, suggested: 0, noted: 0, ignored: 0, errors: [] as string[] };
+  const counts = { received: ids.length, read: fresh.length, applied: 0, suggested: 0, noted: 0, ignored: 0, roles_added: 0, errors: [] as string[] };
   // This check-in is hourly, so it also pushes whatever is waiting (new roles, follow-ups due).
   const notify = () => tryNotify(() => runNotices(db, userId));
   if (!fresh.length) {
@@ -99,6 +102,11 @@ export async function POST(request: Request): Promise<Response> {
     Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
       for (let m = queue.shift(); m; m = queue.shift()) {
         try {
+          if (linkedInEmailKind(m)) {
+            counts.roles_added += (await ingestLinkedInEmail(db, userId, m)).added;
+            await insert(db, { user_id: userId, gmail_id: m.id, kind: "other", state: "ignored" });
+            continue;
+          }
           const state = await handle(db, userId, roles, m, Boolean(profile.email_auto_apply));
           counts[state]++;
         } catch (err) {

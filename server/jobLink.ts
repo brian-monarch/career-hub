@@ -13,6 +13,7 @@ import {
   pageText,
   slugMatches,
   splitHint,
+  sameTitle,
   titleMatch,
   parseAtsJobUrl,
   type JobLinkResponse,
@@ -214,7 +215,7 @@ function boardsIn(links: string[], company: string): Board[] {
   return [...found.values()].slice(0, 3);
 }
 
-async function findElsewhere(hint: string, known: KnownBoard[]): Promise<LinkedPosting[]> {
+async function findElsewhere(hint: string, known: KnownBoard[], { jobSites: useJobSites = true } = {}): Promise<LinkedPosting[]> {
   const named = splitHint(hint);
   if (named) {
     // Boards already on his watchlist first, then boards named after the company: quick, and always current.
@@ -229,10 +230,12 @@ async function findElsewhere(hint: string, known: KnownBoard[]): Promise<LinkedP
       console.warn(`job-link: web search failed: ${err.message}`);
       return { postings: [], all: [] };
     }),
-    jsearchLookup(hint).catch((err: Error) => {
-      console.warn(`job-link: job-site lookup failed: ${err.message}`);
-      return [];
-    }),
+    useJobSites
+      ? jsearchLookup(hint).catch((err: Error) => {
+          console.warn(`job-link: job-site lookup failed: ${err.message}`);
+          return [];
+        })
+      : [],
   ]);
   const [onBoard, read] = await Promise.all([
     named ? readFromBoards(boardsIn(links.all, named.company), named.role) : [],
@@ -244,6 +247,15 @@ async function findElsewhere(hint: string, known: KnownBoard[]): Promise<LinkedP
     .map((j) => trim({ title: j.title, company: j.company_name, location: j.location, description: j.description!, url: j.url! }));
   // Best title match first; on a tie the company's own page (listed first) wins.
   return dedupe([...onBoard, ...read.filter((p): p is LinkedPosting => p !== null), ...jobSites].sort((a, b) => titleMatch(role, b.title) - titleMatch(role, a.title))).slice(0, MAX_CANDIDATES);
+}
+
+/**
+ * Finds a role's own posting with nobody there to pick the right one, so title and employer must both match.
+ * Skips JSearch, whose monthly requests go to the daily searches.
+ */
+export async function findPosting(role: string, company: string, known: KnownBoard[] = []): Promise<LinkedPosting | null> {
+  const postings = await findElsewhere(`${role} at ${company}`, known, { jobSites: false });
+  return postings.find((p) => sameTitle(role, p.title) && (employerMatches(p.company, company) || slugMatches(p.company, company))) ?? null;
 }
 
 function dedupe(postings: LinkedPosting[]): LinkedPosting[] {
