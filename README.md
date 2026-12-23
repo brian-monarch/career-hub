@@ -29,7 +29,7 @@ api/tailor.ts      tailors the base resume or writes a cover letter for a pipeli
 api/inbound-email.ts  receives forwarded job alert emails (via workers/email-ingest.js on Cloudflare) and adds the jobs to Discover
 api/daily-digest.ts   builds the daily summary email the Gmail sync script sends (shared/digest.ts)
 api/email-status.ts   receives job-search mail from the Gmail sync script (shared/gmailSyncScript.ts) and updates the Pipeline
-api/notifications.ts  turns phone push on or off, and the daily check for follow-ups due (server/notify.ts, shared/notices.ts)
+api/notifications.ts  turns phone push on or off, and the daily check for follow-ups due (server/notify.ts, shared/notices.ts) and the Life HQ feed (server/lifeHq.ts)
 supabase/migrations/   SQL schema (all v1 tables, RLS on every table)
 ```
 
@@ -112,6 +112,15 @@ The bell opens `/notifications`: the last 90 days of what happened. The number o
 
 Pushes are grouped by topic and held from 9 PM to 7 AM Central. They go out right after each hourly Gmail check and the job feed; a daily Vercel Cron after 7 AM covers days when the script is off. The keys that sign pushes are made on first use and kept in a server-only table, so there is nothing to configure beyond the migration.
 
+## How the Life HQ feed works
+
+Optional, and off until `LIFE_HQ_URL` and `LIFE_HQ_KEY` are both set. Life HQ is a separate private site that shows one person's tasks and goals in one place. Once a day, in the same run as the notification check after 7 AM, `server/lifeHq.ts` posts two things to its `/api/ingest`:
+
+- **Follow-ups**: every open one with a date: the next step, the role, the due date and a link back. One you finish here closes there the next day.
+- **Applications a day**, for the last 62 days. A role counts once, on the day it first moved to Applied, and stops counting if it goes back to an earlier stage or is deleted.
+
+Nothing else is sent: no notes, resumes, emails or salaries. Interviews aren't counted, because Career Hub doesn't record their dates. Life HQ can't change anything here.
+
 Vercel's Hobby plan allows 12 functions per deployment and `api/` now has 12: add the next endpoint to an existing file, or upgrade.
 
 ## Setup
@@ -141,6 +150,7 @@ Vercel > career-hub > Settings > Environment Variables (all environments):
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | optional: from developer.adzuna.com |
 | `JSEARCH_QUERIES_PER_RUN`, `JSEARCH_COMPANY_QUERIES_PER_RUN` | optional: title searches (default 3) and company-name searches (default 2) per run. 5 a day is about 150 of the free tier's 200 a month |
 | `INGEST_SECRET` | shared secret the Cloudflare email worker sends (see `workers/email-ingest.js`) |
+| `LIFE_HQ_URL`, `LIFE_HQ_KEY` | optional, Production only: the address of your Life HQ site (https) and the Career Hub key made in its Settings |
 | `INGEST_ALLOWED_SENDERS` | optional: extra senders for email intake, as addresses or `@domain`, comma-separated. LinkedIn, Google and `ALLOWED_EMAILS` are always allowed; mail from anyone else is logged and ignored |
 
 Redeploy after adding them.

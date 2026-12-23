@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { adminClient, ownerUserId } from "../server/admin.js";
 import { badRequest, json, requireUser, secretMatches } from "../server/http.js";
+import { sendToLifeHq } from "../server/lifeHq.js";
 import { pushPublicKey, pushToDevices, removeDevice, runNotices, saveDevice } from "../server/notify.js";
 
 export const config = { maxDuration: 60 };
@@ -18,14 +19,22 @@ const RequestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("off"), endpoint: z.string().max(1000) }),
 ]);
 
-/** Daily, just after quiet hours end (see vercel.json). The hourly Gmail check does the same work through the day. */
+/**
+ * Daily, just after quiet hours end (see vercel.json). The hourly Gmail check sends notices through the day too.
+ * This run also updates the owner's Life HQ, when one is set. Neither job waits on the other's success.
+ */
 export async function GET(request: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
   if (!secretMatches(request.headers.get("authorization"), secret && `Bearer ${secret}`)) return json(401, { error: "Bad cron secret." });
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
   try {
-    return json(200, await runNotices(db, await ownerUserId(db)));
+    const userId = await ownerUserId(db);
+    const [notices, lifeHq] = await Promise.allSettled([runNotices(db, userId), sendToLifeHq(db, userId)]);
+    const errors = [notices, lifeHq].flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : []));
+    for (const e of errors) console.error("[daily]", e);
+    if (errors.length) return json(500, { error: errors.join(" ") });
+    return json(200, { ...(notices.status === "fulfilled" && notices.value), lifeHq: lifeHq.status === "fulfilled" && lifeHq.value });
   } catch (err) {
     return json(500, { error: (err as Error).message });
   }
