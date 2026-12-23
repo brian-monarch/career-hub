@@ -12,6 +12,15 @@ test("employerMatches: same company under a legal or longer name", () => {
   assert.ok(employerMatches("TaylorMade Golf Company", "TaylorMade"));
 });
 
+test("employerMatches: a brand listed under its legal name", () => {
+  for (const employer of ["REI", "REI Co-op", "Recreational Equipment, Inc.", "REI (Recreational Equipment Inc.)"]) {
+    assert.ok(employerMatches(employer, "REI"), employer);
+    assert.ok(employerMatches(employer, "REI Co-op"), employer);
+  }
+  assert.equal(employerMatches("Recreational Boating Inc.", "REI"), false);
+  assert.equal(employerMatches("Reiss", "REI"), false);
+});
+
 test("employerMatches: different companies don't match", () => {
   assert.equal(employerMatches("Best Western", "Best Buy"), false);
   assert.equal(employerMatches("Delta Dental", "Delta Air Lines"), false);
