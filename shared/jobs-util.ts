@@ -91,3 +91,8 @@ export const UNAVAILABLE_REASON = "No longer available";
 export function reasonTunesScoring(reason: string | null | undefined) {
   return reason !== UNAVAILABLE_REASON;
 }
+
+/** Pay as whole dollars: the database stores integers, and pay worked out from an hourly or monthly rate can have cents. */
+export function wholeDollars(n: number | null | undefined): number | null {
+  return n == null || !Number.isFinite(n) ? null : Math.round(n);
+}

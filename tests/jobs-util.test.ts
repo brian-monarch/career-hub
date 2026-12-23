@@ -1,7 +1,7 @@
 // Run with: npm test (Node's built-in test runner; Node 22 strips the types).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectAts, employerMatches, isProductLeadershipTitle, isWorkdayHost, reasonTunesScoring, safeUrl, UNAVAILABLE_REASON } from "../shared/jobs-util.ts";
+import { detectAts, employerMatches, isProductLeadershipTitle, isWorkdayHost, reasonTunesScoring, safeUrl, UNAVAILABLE_REASON, wholeDollars } from "../shared/jobs-util.ts";
 
 test("employerMatches: same company under a legal or longer name", () => {
   assert.ok(employerMatches("Best Buy Co., Inc.", "Best Buy"));
@@ -61,4 +61,12 @@ test("a posting that was taken down does not teach scoring", () => {
   assert.equal(reasonTunesScoring(UNAVAILABLE_REASON), false);
   assert.equal(reasonTunesScoring("Comp"), true);
   assert.equal(reasonTunesScoring(null), true);
+});
+
+test("wholeDollars: pay fits the integer columns", () => {
+  assert.equal(wholeDollars(300622.4), 300622);
+  assert.equal(wholeDollars(215000), 215000);
+  assert.equal(wholeDollars(null), null);
+  assert.equal(wholeDollars(undefined), null);
+  assert.equal(wholeDollars(NaN), null);
 });

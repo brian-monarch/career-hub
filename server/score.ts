@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { FitSchema, type Fit, type ScoreRequest } from "../shared/jobs.js";
+import { FitSchema, wholeDollars, type Fit, type ScoreRequest } from "../shared/jobs.js";
 
 const MODEL = "claude-opus-5-5";
 
@@ -71,8 +71,9 @@ export async function scoreFit(req: ScoreRequest): Promise<{ fit: Fit; model: st
   });
   if (response.stop_reason === "refusal") throw new ScoreError("Claude declined to score this posting.");
   if (!response.parsed_output) throw new ScoreError("The fit score came back incomplete. Try again.");
+  const fit = response.parsed_output;
   return {
-    fit: response.parsed_output,
+    fit: { ...fit, parsed: { ...fit.parsed, comp_min: wholeDollars(fit.parsed.comp_min), comp_max: wholeDollars(fit.parsed.comp_max) } },
     model: response.model,
     usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
   };

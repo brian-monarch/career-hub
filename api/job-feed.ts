@@ -23,10 +23,12 @@ const MIN_TRIAGE_FOR_SCORE = 5;
 /** Cap on JSearch requests per run (free tier: 200 a month). */
 const JSEARCH_QUERIES = Number(process.env.JSEARCH_QUERIES_PER_RUN ?? 3);
 /**
- * Watchlist companies without a readable job board are searched by name on JSearch, this many a run,
- * oldest-searched first. 3 title searches + 2 company searches a day is about 150 of the 200 free monthly requests.
+ * Watchlist companies without a readable job board, or whose board keeps refusing us, are searched by name
+ * on JSearch, this many a run, oldest-searched first. 3 title searches + 2 company searches a day is about 150 of the 200 free monthly requests.
  */
 const JSEARCH_COMPANY_QUERIES = Number(process.env.JSEARCH_COMPANY_QUERIES_PER_RUN ?? 2);
+/** A board not read for this long (at least one daily scan failed) counts as refusing us. */
+const BOARD_STALE_MS = 36 * 3_600_000;
 const SCORE_CONCURRENCY = 4;
 /** Stop starting new scores after this long, so the run finishes inside maxDuration. */
 const SCORE_DEADLINE_MS = 230_000;
@@ -233,15 +235,19 @@ async function inSequence(steps: (() => Promise<SourcedJob[]>)[]): Promise<Sourc
   return out;
 }
 
-/** Watchlist companies with no readable job board, searched by name on the job sites (see jsearchCompanies). */
+/**
+ * Watchlist companies with no readable job board, or whose board has stopped answering (Workday's bot check),
+ * searched by name on the job sites (see jsearchCompanies).
+ */
 async function searchUnboardedCompanies(db: SupabaseClient, userId: string, profile: SearchProfile): Promise<SourcedJob[]> {
   if (!process.env.JSEARCH_API_KEY || JSEARCH_COMPANY_QUERIES <= 0) return [];
+  const stale = `"${new Date(Date.now() - BOARD_STALE_MS).toISOString()}"`;
   const { data, error } = await db
     .from("companies")
     .select("id, name")
     .eq("user_id", userId)
     .eq("watchlist", true)
-    .or("ats.is.null,ats.eq.other")
+    .or(`ats.is.null,ats.eq.other,last_scanned_at.lt.${stale},and(last_scanned_at.is.null,created_at.lt.${stale})`)
     .order("last_scanned_at", { ascending: true, nullsFirst: true })
     .limit(JSEARCH_COMPANY_QUERIES);
   if (error) throw new Error(error.message);
