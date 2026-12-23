@@ -62,7 +62,7 @@ Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you pre
 1. Deletes roles older than 21 days (by posting date, else the date found) that you did not add to the pipeline.
 2. Finds roles from three kinds of source:
    - every watchlist company with a Greenhouse, Lever, Ashby or Workday board, including **suggested** companies;
-   - every other watchlist company (its careers site isn't a board we can read, e.g. Taleo, BrassRing, Avature or a custom site), searched by name on JSearch, two a run in rotation (`JSEARCH_COMPANY_QUERIES_PER_RUN`), keeping only postings whose employer is that company;
+   - every other watchlist company (its careers site isn't a board we can read, e.g. Taleo, BrassRing, Avature or a custom site), and any company whose board has refused us for more than a day (Workday's bot check), searched by name on JSearch, two a run in rotation (`JSEARCH_COMPANY_QUERIES_PER_RUN`), keeping only postings whose employer is that company;
    - job-site APIs when their keys are set: **JSearch** (Google for Jobs, which carries LinkedIn, Indeed, Glassdoor and company sites) and **Adzuna**, searched with your target titles, metro and remote preference;
    - forwarded LinkedIn job alert emails (`api/inbound-email.ts`).
 3. Holds back only roles you have never seen. `job_seen` remembers every role by its source id and by company + normalized title, so reposts, the same role from two sources, dismissed roles, deleted roles and pipeline roles never come back. When a duplicate brings a fuller description (for example a LinkedIn alert later found through JSearch), the existing copy is filled in.

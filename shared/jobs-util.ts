@@ -71,8 +71,23 @@ export function safeUrl(raw: string | null | undefined): string | null {
 }
 
 const COMPANY_NOISE = /\b(the|inc|llc|ltd|corp|corporation|co|company|companies|plc|group|holdings|us|usa)\b/g;
+/** Well-known brands that job sites list under a legal name sharing no words with the brand (keys are cleaned names). */
+const BRAND_OF: Record<string, string> = {
+  "recreational equipment": "rei",
+  "international business machines": "ibm",
+  "united parcel service": "ups",
+  "minnesota mining and manufacturing": "3m",
+};
 function companyKey(name: string): string {
-  return name.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(COMPANY_NOISE, " ").replace(/\s+/g, " ").trim();
+  const key = name
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/\bco-op\b/g, " ")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(COMPANY_NOISE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return BRAND_OF[key] ?? key;
 }
 
 /** True when a job site's employer name is the watchlist company (e.g. "Best Buy Co., Inc." for "Best Buy"). */
@@ -90,4 +105,9 @@ export const UNAVAILABLE_REASON = "No longer available";
 /** Whether a dismissal should teach scoring about his taste. */
 export function reasonTunesScoring(reason: string | null | undefined) {
   return reason !== UNAVAILABLE_REASON;
+}
+
+/** Pay as whole dollars: the database stores integers, and pay worked out from an hourly or monthly rate can have cents. */
+export function wholeDollars(n: number | null | undefined): number | null {
+  return n == null || !Number.isFinite(n) ? null : Math.round(n);
 }
