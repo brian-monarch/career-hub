@@ -68,13 +68,14 @@ async function ingest(db: SupabaseClient, userId: string, jobs: LinkedInEmailJob
 
 /** Looks a role up for this many hours after it arrives (two daily runs), then leaves it for him to paste. */
 const LOOKUP_HOURS = 48;
-const MAX_LOOKUPS = 6;
+const MAX_LOOKUPS = 9;
 const LOOKUP_CONCURRENCY = 3;
 const LOOKUP_TIMEOUT_MS = 45_000;
 
 /**
  * LinkedIn's emails name a role but don't describe it, and a role needs a description to be scored. Finds the
  * original posting on the company's own site: saved roles first, then alert roles that passed the quick screen.
+ * One that can't be found is marked with an empty description, which puts it behind every role not yet tried.
  */
 export async function fillDescriptions(db: SupabaseClient, userId: string, minTriage: number, stopAt: number): Promise<void> {
   const [roles, boards] = await Promise.all([
@@ -83,10 +84,11 @@ export async function fillDescriptions(db: SupabaseClient, userId: string, minTr
       .select("id, title, company_name, location, status")
       .eq("user_id", userId)
       .eq("source", "email_alert")
-      .is("description", null)
+      .or('description.is.null,description.eq.""')
       .is("fit_score", null)
       .or(`status.eq.new,and(status.eq.held,triage_score.gte.${minTriage})`)
       .gte("found_at", new Date(Date.now() - LOOKUP_HOURS * 3_600_000).toISOString())
+      .order("description", { nullsFirst: true }) // not tried yet, before tried and not found
       .order("status", { ascending: false }) // "new" (saved) before "held"
       .order("triage_score", { ascending: false, nullsFirst: false })
       .order("found_at", { ascending: true })
@@ -99,7 +101,11 @@ export async function fillDescriptions(db: SupabaseClient, userId: string, minTr
     Array.from({ length: Math.min(LOOKUP_CONCURRENCY, queue.length) }, async () => {
       for (let r = queue.shift(); r && Date.now() < stopAt; r = queue.shift()) {
         const found = await withTimeout(findPosting(r.title, r.company_name, (boards.data ?? []) as KnownBoard[]), LOOKUP_TIMEOUT_MS);
-        if (!found) continue;
+        if (!found) {
+          const { error } = await db.from("job_matches").update({ description: "" }).eq("id", r.id);
+          if (error) throw new Error(error.message);
+          continue;
+        }
         const place = found.location ? `Location on the company's posting: ${found.location}\n\n` : "";
         const { error } = await db
           .from("job_matches")
