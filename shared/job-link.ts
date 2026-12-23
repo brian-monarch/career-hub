@@ -248,6 +248,11 @@ export function titleMatch(role: string, title: string): number {
   return want.length ? want.filter((w) => have.has(w)).length / want.length : 0;
 }
 
+/** Whether two titles name the same role, allowing small wording differences ("Sr." or a "- Remote" suffix). */
+export function sameTitle(a: string, b: string): boolean {
+  return Math.min(titleMatch(a, b), titleMatch(b, a)) >= 0.8;
+}
+
 /** Titles worth offering for the role he typed, best first. Shorter titles win ties, being closer to what he typed. */
 export function rankTitles<T extends { title: string }>(role: string, jobs: T[]): T[] {
   return jobs

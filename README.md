@@ -64,7 +64,7 @@ Once a day (Vercel Cron, `vercel.json`, about 5 AM Central) and whenever you pre
    - every watchlist company with a Greenhouse, Lever, Ashby or Workday board, including **suggested** companies;
    - every other watchlist company (its careers site isn't a board we can read, e.g. Taleo, BrassRing, Avature or a custom site), and any company whose board has refused us for more than a day (Workday's bot check), searched by name on JSearch, two a run in rotation (`JSEARCH_COMPANY_QUERIES_PER_RUN`), keeping only postings whose employer is that company;
    - job-site APIs when their keys are set: **JSearch** (Google for Jobs, which carries LinkedIn, Indeed, Glassdoor and company sites) and **Adzuna**, searched with your target titles, metro and remote preference;
-   - forwarded LinkedIn job alert emails (`api/inbound-email.ts`).
+   - LinkedIn's own emails, picked up hourly by the Gmail script (see below), or forwarded through `api/inbound-email.ts`.
 3. Holds back only roles you have never seen. `job_seen` remembers every role by its source id and by company + normalized title, so reposts, the same role from two sources, dismissed roles, deleted roles and pipeline roles never come back. When a duplicate brings a fuller description (for example a LinkedIn alert later found through JSearch), the existing copy is filled in.
 4. Pre-screens held roles cheaply (Claude Haiku), then fully scores the 12 most promising (Claude Opus) against your Preferences and recent dismiss reasons.
 5. Releases your best few into the review queue: up to **New roles per day** (default 5) at or above **Lowest fit to show** (default 6), both in Preferences. Everything else waits under **Held back** and can win a later day's slots until it is 21 days old.
@@ -86,6 +86,16 @@ Preferences > **Gmail status sync** makes a Google Apps Script with your own pri
 4. The Pipeline page shows suggestions and the last two weeks of moves at the top, and each role's drawer lists its emails. Dragging a card or picking a stage by hand always works, and a manual move made after the email arrived is never overwritten.
 
 Career Hub stores the sender, subject and a one-line summary, never the email body.
+
+### LinkedIn job emails
+
+LinkedIn is never read directly, so saved jobs and alerts arrive through the emails LinkedIn sends. The script's `syncLinkedInJobs` runs hourly and posts job alerts and "apply to your saved jobs" reminders to `api/email-status.ts`, with tracking and sign-in codes removed from the links. `shared/linkedinEmail.ts` reads the jobs out of the text (no Claude call).
+
+- **Alert roles** with a product leadership title are held back, screened and scored by the next feed run like any other source.
+- **Saved roles** go straight to the review queue, on top of the daily limit, whatever their title. One already held back moves up. A saved job only arrives when LinkedIn sends a reminder that lists it.
+- The emails don't include descriptions. Each feed run looks up to 6 of these roles on the company's own job board or by web search for two days, then scores the ones it found. The rest stay unscored: add them from the link or paste the text.
+
+Scripts made before this existed: paste `LINKEDIN_SCRIPT` (`shared/linkedinEmail.ts`) at the end and run `setupLinkedInJobs` once.
 
 ### Daily summary email
 
