@@ -10,6 +10,12 @@ export type LifeHqReading = { metric: "applications"; day: string; value: number
 export const READING_DAYS = 62;
 export const MAX_ITEMS = 500;
 
+/** The follow-up a Life HQ request is about, or null for anything Career Hub can't close. */
+export function followUpAsked(r: { action?: unknown; id?: unknown }): string | null {
+  const id = r.action === "done" && typeof r.id === "string" ? /^followup:([0-9a-f-]{36})$/i.exec(r.id) : null;
+  return id && id[1]!;
+}
+
 export function followUpItems(
   rows: { id: string; action: string; due: string; posting_id: string | null; role: string | null }[],
   appUrl: string,

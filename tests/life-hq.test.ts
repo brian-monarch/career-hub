@@ -1,7 +1,7 @@
 // Run with: npm test. What the owner's Life HQ site is told.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applicationReadings, followUpItems, READING_DAYS } from "../shared/lifeHq.ts";
+import { applicationReadings, followUpAsked, followUpItems, READING_DAYS } from "../shared/lifeHq.ts";
 
 const today = "2027-03-10";
 const count = (moves: Parameters<typeof applicationReadings>[0], day: string) => applicationReadings(moves, today).find((r) => r.day === day)?.value;
@@ -45,4 +45,10 @@ test("follow-ups: each has a steady id, its date and a link to its role", () => 
     kind: "follow_up",
   });
   assert.deepEqual([alone.detail, alone.url], ["", "https://example.com/pipeline"]);
+});
+
+test("done: only a follow-up can be closed from Life HQ", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  assert.equal(followUpAsked({ action: "done", id: `followup:${id}` }), id);
+  for (const r of [{ action: "create", id: `followup:${id}` }, { action: "done", id }, { action: "done", id: "followup:1" }, { action: "done" }]) assert.equal(followUpAsked(r), null);
 });
