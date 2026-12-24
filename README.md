@@ -119,7 +119,9 @@ Optional, and off until `LIFE_HQ_URL` and `LIFE_HQ_KEY` are both set. Life HQ is
 - **Follow-ups**: every open one with a date: the next step, the role, the due date and a link back. One you finish here closes there the next day.
 - **Applications a day**, for the last 62 days. A role counts once, on the day it first moved to Applied, and stops counting if it goes back to an earlier stage or is deleted.
 
-Nothing else is sent: no notes, resumes, emails or salaries. Interviews aren't counted, because Career Hub doesn't record their dates. Life HQ can't change anything here.
+Nothing else is sent: no notes, resumes, emails or salaries. Interviews aren't counted, because Career Hub doesn't record their dates.
+
+A follow-up can be marked done in Life HQ. Life HQ then calls `/api/notifications?ring=life-hq`, and the server asks Life HQ, with its own key, which follow-ups to close, closes them and reports back. The call itself carries nothing, so nobody else can close one with it. The daily run catches any that were missed. Life HQ can't change anything else here.
 
 Vercel's Hobby plan allows 12 functions per deployment and `api/` now has 12: add the next endpoint to an existing file, or upgrade.
 

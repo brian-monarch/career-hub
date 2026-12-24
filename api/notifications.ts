@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { adminClient, ownerUserId } from "../server/admin.js";
 import { badRequest, json, requireUser, secretMatches } from "../server/http.js";
-import { sendToLifeHq } from "../server/lifeHq.js";
+import { closeFromLifeHq, sendToLifeHq } from "../server/lifeHq.js";
 import { pushPublicKey, pushToDevices, removeDevice, runNotices, saveDevice } from "../server/notify.js";
 
 export const config = { maxDuration: 60 };
@@ -30,8 +30,10 @@ export async function GET(request: Request): Promise<Response> {
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
   try {
     const userId = await ownerUserId(db);
+    // First what was marked done in Life HQ, so nothing below still counts it as open.
+    const [closed] = await Promise.allSettled([closeFromLifeHq(db, userId)]);
     const [notices, lifeHq] = await Promise.allSettled([runNotices(db, userId), sendToLifeHq(db, userId)]);
-    const errors = [notices, lifeHq].flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : []));
+    const errors = [closed, notices, lifeHq].flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : []));
     for (const e of errors) console.error("[daily]", e);
     if (errors.length) return json(500, { error: errors.join(" ") });
     return json(200, { ...(notices.status === "fulfilled" && notices.value), lifeHq: lifeHq.status === "fulfilled" && lifeHq.value });
@@ -40,8 +42,13 @@ export async function GET(request: Request): Promise<Response> {
   }
 }
 
-/** Turns push on or off for the signed-in user's device. */
+/**
+ * Turns push on or off for the signed-in user's device.
+ * `?ring=life-hq` is Life HQ saying a follow-up was marked done there. It needs no sign-in because it carries nothing:
+ * the server asks Life HQ, with its own key, what to close.
+ */
 export async function POST(request: Request): Promise<Response> {
+  if (new URL(request.url).searchParams.get("ring") === "life-hq") return ring();
   const user = await requireUser(request);
   if (user instanceof Response) return user;
   const db = adminClient();
@@ -63,5 +70,17 @@ export async function POST(request: Request): Promise<Response> {
     return json(200, { ok: true });
   } catch (err) {
     return json((err as { status?: number }).status ?? 500, { error: (err as Error).message });
+  }
+}
+
+async function ring(): Promise<Response> {
+  const db = adminClient();
+  if (!db) return json(500, { ok: false });
+  try {
+    const closed = await closeFromLifeHq(db, await ownerUserId(db));
+    return closed === "off" ? json(404, { ok: false }) : json(200, { ok: true });
+  } catch (err) {
+    console.error("[life-hq]", (err as Error).message);
+    return json(500, { ok: false });
   }
 }
