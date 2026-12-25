@@ -17,7 +17,7 @@ const DAY = 86_400_000;
 export async function GET(request: Request): Promise<Response> {
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
-  const profile = await profileForSyncToken(db, request, "user_id");
+  const profile = await profileForSyncToken(db, request);
   if (profile instanceof Response) return profile;
 
   const url = new URL(request.url);

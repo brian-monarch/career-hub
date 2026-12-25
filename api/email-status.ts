@@ -72,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
 
-  const profile = await profileForSyncToken(db, request, "user_id, email_auto_apply");
+  const profile = await profileForSyncToken(db, request, "email_auto_apply");
   if (profile instanceof Response) return profile;
   const userId = profile.user_id as string;
 
