@@ -1,4 +1,4 @@
-import { isProductLeadershipTitle, isWorkdayHost, safeUrl, type AtsConfig, type AtsKind, type ScannedJob } from "../shared/jobs.js";
+import { isProductLeadershipTitle, isWorkdayHost, safeUrl, yearlyDollars, type AtsConfig, type AtsKind, type ScannedJob } from "../shared/jobs.js";
 import { htmlToText, rankTitles, type AtsJobRef, type LinkedPosting } from "../shared/job-link.js";
 
 const UA = { "user-agent": "CareerHub/1.0 (personal job tracker)", accept: "application/json" };
@@ -69,8 +69,7 @@ async function lever(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
       location: leverLocation(j),
       posted_at: j.createdAt ? new Date(j.createdAt).toISOString() : null,
       description: leverDescription(j),
-      comp_min: j.salaryRange?.min ?? null,
-      comp_max: j.salaryRange?.max ?? null,
+      ...yearlyDollars(j.salaryRange),
     }));
   return { scanned: data.length, jobs };
 }
@@ -84,7 +83,7 @@ type AshbyBoard = {
     isRemote?: boolean;
     publishedAt?: string;
     descriptionPlain?: string;
-    compensation?: { compensationTierSummary?: string; summaryComponents?: { compensationType: string; minValue?: number; maxValue?: number }[] };
+    compensation?: { compensationTierSummary?: string; summaryComponents?: { compensationType: string; interval?: string; currencyCode?: string; minValue?: number; maxValue?: number }[] };
   }[];
 };
 const ashbyUrl = (slug: string) => `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`;
@@ -103,8 +102,7 @@ async function ashby(cfg: AtsConfig, kw?: string[]): Promise<{ scanned: number; 
         location: ashbyLocation(j),
         posted_at: j.publishedAt ?? null,
         description: j.descriptionPlain ?? null,
-        comp_min: salary?.minValue ?? null,
-        comp_max: salary?.maxValue ?? null,
+        ...yearlyDollars(salary && { min: salary.minValue, max: salary.maxValue, currency: salary.currencyCode, interval: salary.interval }),
       };
     });
   return { scanned: data.jobs.length, jobs };

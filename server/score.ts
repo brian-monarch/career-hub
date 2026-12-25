@@ -43,6 +43,7 @@ function buildPrompt({ profile: p, posting, dismissals }: ScoreRequest): string 
     posting.company && `Company: ${posting.company}`,
     posting.title && `Title: ${posting.title}`,
     posting.location && `Location: ${posting.location}`,
+    posting.pay && `Posted base pay (from the job board): ${posting.pay}`,
     posting.url && `URL: ${posting.url}`,
   ]
     .filter(Boolean)

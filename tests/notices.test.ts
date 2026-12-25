@@ -1,7 +1,7 @@
 // Run with: npm test. What notifies, how it reads, and when it may ring.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emailNotice, inQuietHours, isPushEndpoint, jobsNotice, localDay, taskNotices, toPushes, type Notice } from "../shared/notices.ts";
+import { emailNotice, inQuietHours, isPushEndpoint, jobsNotice, localDay, pushGroups, taskNotices, toPushes, type Notice } from "../shared/notices.ts";
 
 const now = new Date("2026-12-22T18:00:00Z"); // noon Central
 const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
@@ -85,4 +85,11 @@ test("only real push services are accepted", () => {
   for (const bad of ["http://web.push.apple.com/a", "https://web.push.apple.com.evil.com/a", "https://169.254.169.254/", "https://evilpush.apple.com/a", "nope"]) {
     assert.equal(isPushEndpoint(bad), false, bad);
   }
+});
+
+test("each push knows which notices it is about, so a failed one can be tried again alone", () => {
+  const n = (id: string, kind: Notice["kind"]) => ({ id, kind, title: `T${id}`, body: "b", url: "/x", tag: `t${id}` });
+  const groups = pushGroups([n("1", "jobs"), n("2", "email"), n("3", "status")]);
+  assert.deepEqual(groups.map((g) => g.ids), [["1"], ["2", "3"]]);
+  assert.ok(groups.every((g) => !("ids" in g.payload)));
 });

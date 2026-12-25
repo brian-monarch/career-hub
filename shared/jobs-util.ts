@@ -111,3 +111,30 @@ export function reasonTunesScoring(reason: string | null | undefined) {
 export function wholeDollars(n: number | null | undefined): number | null {
   return n == null || !Number.isFinite(n) ? null : Math.round(n);
 }
+
+type Pay = { comp_min: number | null; comp_max: number | null };
+/** Below this it's an hourly or monthly rate, not a year's pay. */
+const YEARLY_FROM = 10_000;
+
+/** A job board's pay range, only when it is yearly and in dollars. A missing currency or period is taken as both. */
+export function yearlyDollars(r: { min?: number | null; max?: number | null; currency?: string | null; interval?: string | null } | null | undefined): Pay {
+  const usable = r && (!r.currency || r.currency.toUpperCase() === "USD") && (!r.interval || /year|annual/i.test(r.interval));
+  return { comp_min: usable ? (r.min ?? null) : null, comp_max: usable ? (r.max ?? null) : null };
+}
+
+/**
+ * The pay to keep once a role is scored: what the description says, else what the job board listed. Boards often
+ * give pay in its own field and leave it out of the description.
+ */
+export function keepPay(read: Pay, listed: Partial<Pay>): Pay {
+  if (read.comp_min != null || read.comp_max != null) return { comp_min: read.comp_min, comp_max: read.comp_max };
+  const yearly = (n: number | null | undefined) => (n != null && n >= YEARLY_FROM ? wholeDollars(n) : null);
+  return { comp_min: yearly(listed.comp_min), comp_max: yearly(listed.comp_max) };
+}
+
+/** "$180,000 to $220,000 a year", for the scorer, or undefined when the job board listed no yearly pay. */
+export function listedPay(listed: Partial<Pay>): string | undefined {
+  const p = keepPay({ comp_min: null, comp_max: null }, listed);
+  const ends = [...new Set([p.comp_min, p.comp_max].filter((n) => n != null))].map((n) => `$${n.toLocaleString("en-US")}`);
+  return ends.length ? `${ends.join(" to ")} a year` : undefined;
+}

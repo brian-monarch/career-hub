@@ -4,7 +4,7 @@ import { callApi } from "@/platform/data/api";
 import type { Company, FeedRun, JobMatch, Posting, SearchProfileRow, Stage } from "@/platform/data/types";
 import type { Fit, ScoreResponse, SearchProfile } from "@shared/jobs";
 import type { JobLinkResponse, LinkedPosting } from "@shared/job-link";
-import { reasonTunesScoring } from "@shared/jobs-util";
+import { keepPay, listedPay, reasonTunesScoring } from "@shared/jobs-util";
 
 function unwrap<T>({ data, error }: { data: T | null; error: { message: string } | null }): T {
   if (error) throw new Error(error.message);
@@ -136,13 +136,16 @@ async function recentDismissals() {
     .map((d) => ({ title: (d.title as string) ?? "", company: (d.company_name as string) ?? "", reason: (d.dismiss_reason as string | null) ?? null }));
 }
 
-async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "description">) {
+async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "comp_min" | "comp_max" | "fit_detail" | "description">) {
   const description = await loadDescription(m);
   if (!description || description.length < 40) return null;
+  // On a rescore, pay the last score read from the description isn't the job board's: read it fresh.
+  const read = (m.fit_detail as Fit | null)?.parsed;
+  const listed = read?.comp_min != null || read?.comp_max != null ? {} : m;
   const res = await callApi<ScoreResponse>("/api/jobs-score", {
     profile,
     dismissals: await recentDismissals(),
-    posting: { title: m.title, company: m.company_name, url: m.url ?? undefined, location: m.location ?? undefined, description: description.slice(0, 60000) },
+    posting: { title: m.title, company: m.company_name, url: m.url ?? undefined, location: m.location ?? undefined, pay: listedPay(listed), description: description.slice(0, 60000) },
   });
   const f = res.fit;
   unwrap(
@@ -152,8 +155,7 @@ async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "titl
         fit_score: f.fit_score,
         fit_summary: f.headline,
         fit_detail: f,
-        comp_min: f.parsed.comp_min,
-        comp_max: f.parsed.comp_max,
+        ...keepPay(f.parsed, listed),
       })
       .eq("id", m.id),
   );

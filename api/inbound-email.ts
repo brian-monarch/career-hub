@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { createClient } from "@supabase/supabase-js";
 import PostalMime from "postal-mime";
 import { z } from "zod";
+import { adminClient, ownerUserId } from "../server/admin.js";
 import { allowedEmails, json, secretMatches } from "../server/http.js";
 import { safeUrl } from "../shared/jobs.js";
 
@@ -49,20 +49,18 @@ export async function POST(request: Request): Promise<Response> {
   const secret = process.env.INGEST_SECRET;
   if (!secretMatches(request.headers.get("x-ingest-secret"), secret)) return json(401, { error: "Bad ingest secret." });
 
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const owner = (process.env.ALLOWED_EMAILS ?? "").split(",")[0]?.trim().toLowerCase();
-  if (!url || !serviceKey || !owner || !process.env.ANTHROPIC_API_KEY) return json(500, { error: "Ingest env vars are not set." });
-
-  const db = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data: users, error: userErr } = await db.auth.admin.listUsers({ perPage: 200 });
-  if (userErr) return json(500, { error: userErr.message });
-  const user = users.users.find((u) => u.email?.toLowerCase() === owner);
-  if (!user) return json(500, { error: "Owner account not found. Sign in to the app once first." });
+  const db = adminClient();
+  if (!db || !process.env.ANTHROPIC_API_KEY) return json(500, { error: "Ingest env vars are not set." });
+  let userId: string;
+  try {
+    userId = await ownerUserId(db);
+  } catch (err) {
+    return json(500, { error: (err as Error).message });
+  }
 
   const email = await PostalMime.parse(await request.text());
   const body = (email.text || email.html?.replace(/<[^>]+>/g, " ") || "").replace(/\s+\n/g, "\n").slice(0, 80000);
-  const log = { user_id: user.id, sender: email.from?.address ?? request.headers.get("x-mail-from"), subject: email.subject ?? null };
+  const log = { user_id: userId, sender: email.from?.address ?? request.headers.get("x-mail-from"), subject: email.subject ?? null };
 
   // A forwarded alert keeps LinkedIn in From; the envelope sender is the forwarding Gmail address.
   if (!senderAllowed([email.from?.address, request.headers.get("x-mail-from")])) {
@@ -93,7 +91,7 @@ export async function POST(request: Request): Promise<Response> {
     let added = 0;
     if (rows.length) {
       // Skips roles already seen from any source (same company + title), so alerts never re-add a role.
-      const { data, error } = await db.rpc("ch_ingest_matches", { p_user: user.id, p_rows: rows });
+      const { data, error } = await db.rpc("ch_ingest_matches", { p_user: userId, p_rows: rows });
       if (error) throw new Error(error.message);
       added = (data as { added: number }).added;
     }

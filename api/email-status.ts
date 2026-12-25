@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { adminClient } from "../server/admin.js";
 import { badRequest, json } from "../server/http.js";
+import { dbError, isRetryable } from "../server/retry.js";
 import { profileForSyncToken } from "../server/syncToken.js";
 import { ingestLinkedInEmail } from "../server/linkedinEmail.js";
 import { linkedInEmailKind } from "../shared/linkedinEmail.js";
@@ -72,7 +73,7 @@ export async function POST(request: Request): Promise<Response> {
   const db = adminClient();
   if (!db) return json(500, { error: "SUPABASE_SERVICE_ROLE_KEY is not set on this deploy." });
 
-  const profile = await profileForSyncToken(db, request, "user_id, email_auto_apply");
+  const profile = await profileForSyncToken(db, request, "email_auto_apply");
   if (profile instanceof Response) return profile;
   const userId = profile.user_id as string;
 
@@ -83,9 +84,11 @@ export async function POST(request: Request): Promise<Response> {
 
   // Skip messages already read.
   const ids = parsed.data.messages.map((m) => m.id);
-  const { data: seen } = ids.length
+  const { data: seen, error: seenErr } = ids.length
     ? await db.from("email_updates").select("gmail_id").eq("user_id", userId).in("gmail_id", ids)
-    : { data: [] };
+    : { data: [], error: null };
+  // Reading them all again would cost Claude credit twice. The script sends them again next hour.
+  if (seenErr) return json(503, { error: `Couldn't check which emails were already read (${seenErr.message}).` });
   const seenIds = new Set((seen ?? []).map((r) => r.gmail_id as string));
   const fresh = parsed.data.messages.filter((m) => !seenIds.has(m.id));
   const counts = { received: ids.length, read: fresh.length, applied: 0, suggested: 0, noted: 0, ignored: 0, roles_added: 0, errors: [] as string[] };
@@ -98,6 +101,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const roles = await loadRoles(db, userId);
   const queue = [...fresh];
+  let retry = 0;
   await Promise.all(
     Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
       for (let m = queue.shift(); m; m = queue.shift()) {
@@ -110,12 +114,17 @@ export async function POST(request: Request): Promise<Response> {
           const state = await handle(db, userId, roles, m, Boolean(profile.email_auto_apply));
           counts[state]++;
         } catch (err) {
+          // The log gets no subject or sender: only the message's id and what went wrong.
+          console.error("[email-status] couldn't read", m.id, (err as Error).message);
           counts.errors.push(`${m.subject.slice(0, 60)}: ${(err as Error).message}`);
+          if (isRetryable(err)) retry++;
         }
       }
     }),
   );
   await notify();
+  // The script only moves on after a 200, so this brings the unread ones back next hour. Emails already read are skipped.
+  if (retry) return json(503, { ...counts, error: `${retry} of ${fresh.length} emails couldn't be read yet. They'll be tried again.` });
   return json(200, counts);
 }
 
@@ -185,12 +194,23 @@ async function handle(db: SupabaseClient, userId: string, roles: Role[], m: Msg,
       .eq("user_id", userId)
       .eq("stage", role.stage)
       .select("id");
-    if (error) throw new Error(error.message);
+    if (error) throw dbError(error);
     if (!moved?.length) {
       await save(db, userId, { ...row, state: "suggested", auto: false, decided_at: null });
       return "suggested";
     }
+    const before = role.stage;
     role.stage = d.to_stage; // later emails in this batch see the new stage
+    try {
+      await save(db, userId, row);
+    } catch (err) {
+      // A move with no record has no Undo, so take it back. The email is read again next hour.
+      role.stage = before;
+      const { error: backErr } = await db.from("postings").update({ stage: before }).eq("id", role.id).eq("user_id", userId).eq("stage", d.to_stage);
+      if (backErr) console.error("[email-status] couldn't undo a move", role.id, backErr.message);
+      throw err;
+    }
+    return d.state;
   }
   await save(db, userId, row);
   return d.state;
@@ -198,7 +218,7 @@ async function handle(db: SupabaseClient, userId: string, roles: Role[], m: Msg,
 
 async function insert(db: SupabaseClient, row: Record<string, unknown>) {
   const { error } = await db.from("email_updates").upsert(row, { onConflict: "user_id,gmail_id", ignoreDuplicates: true });
-  if (error) throw new Error(error.message);
+  if (error) throw dbError(error);
 }
 
 /** Saves the update, then a notification about it (which never blocks the update itself). */

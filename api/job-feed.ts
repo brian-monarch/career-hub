@@ -10,7 +10,7 @@ import { addNotices, runNotices, tryNotify } from "../server/notify.js";
 import { jobsNotice } from "../shared/notices.js";
 import { fillDescriptions } from "../server/linkedinEmail.js";
 import { SAVED_VIA } from "../shared/linkedinEmail.js";
-import { reasonTunesScoring } from "../shared/jobs-util.js";
+import { keepPay, listedPay, reasonTunesScoring } from "../shared/jobs-util.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -324,7 +324,7 @@ async function triageHeld(db: SupabaseClient, userId: string, profile: SearchPro
 
 /** Full scores: unscored roles already in the queue first, then the most promising held roles. */
 async function scoreBest(db: SupabaseClient, userId: string, profile: SearchProfile, stats: RunStats, started: number) {
-  const cols = "id, title, company_name, url, location, description";
+  const cols = "id, title, company_name, url, location, comp_min, comp_max, description";
   const [queued, held] = await Promise.all([
     db.from("job_matches").select(cols).eq("user_id", userId).eq("status", "new").is("fit_score", null).gt("description", "").limit(20),
     db
@@ -357,12 +357,13 @@ async function scoreBest(db: SupabaseClient, userId: string, profile: SearchProf
               company: m.company_name,
               url: m.url ?? undefined,
               location: m.location ?? undefined,
+              pay: listedPay(m),
               description: m.description!.slice(0, 60000),
             },
           });
           const { error: upErr } = await db
             .from("job_matches")
-            .update({ fit_score: fit.fit_score, fit_summary: fit.headline, fit_detail: fit, comp_min: fit.parsed.comp_min, comp_max: fit.parsed.comp_max })
+            .update({ fit_score: fit.fit_score, fit_summary: fit.headline, fit_detail: fit, ...keepPay(fit.parsed, m) })
             .eq("id", m.id);
           if (upErr) throw new Error(upErr.message);
           stats.scored++;
