@@ -116,6 +116,12 @@ type Pay = { comp_min: number | null; comp_max: number | null };
 /** Below this it's an hourly or monthly rate, not a year's pay. */
 const YEARLY_FROM = 10_000;
 
+/** A job board's pay range, only when it is yearly and in dollars. A missing currency or period is taken as both. */
+export function yearlyDollars(r: { min?: number | null; max?: number | null; currency?: string | null; interval?: string | null } | null | undefined): Pay {
+  const usable = r && (!r.currency || r.currency.toUpperCase() === "USD") && (!r.interval || /year|annual/i.test(r.interval));
+  return { comp_min: usable ? (r.min ?? null) : null, comp_max: usable ? (r.max ?? null) : null };
+}
+
 /**
  * The pay to keep once a role is scored: what the description says, else what the job board listed. Boards often
  * give pay in its own field and leave it out of the description.

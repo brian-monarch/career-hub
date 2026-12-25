@@ -5,7 +5,7 @@ import { ALERT_VIA, linkedInEmailKind, linkedInJobUrl, parseLinkedInEmail, SAVED
 import { jobsNotice } from "../shared/notices.js";
 import { findPosting, type KnownBoard } from "./jobLink.js";
 import { addNotices, tryNotify } from "./notify.js";
-import { RetryError } from "./retry.js";
+import { dbError } from "./retry.js";
 
 type Email = { id: string; from: string; subject: string; body: string };
 
@@ -24,12 +24,12 @@ export async function ingestLinkedInEmail(db: SupabaseClient, userId: string, m:
 
   // One the feed is already holding back moves up, now that he has shown interest.
   const { data: held, error } = await db.from("job_matches").select("id, title, company_name").eq("user_id", userId).eq("status", "held").limit(1000);
-  if (error) throw new RetryError(error.message);
+  if (error) throw dbError(error);
   const waiting = (held ?? []).filter((h) => jobs.some((j) => employerMatches(h.company_name, j.company) && sameTitle(h.title, j.title))).map((h) => h.id as string);
   const now = new Date().toISOString();
   if (waiting.length) {
     const { error: upErr } = await db.from("job_matches").update({ status: "new", released_at: now, via: SAVED_VIA }).in("id", waiting);
-    if (upErr) throw new RetryError(upErr.message);
+    if (upErr) throw dbError(upErr);
   }
   await ingest(db, userId, jobs, "new");
   const { data: fresh, error: freshErr } = await db
@@ -41,7 +41,7 @@ export async function ingestLinkedInEmail(db: SupabaseClient, userId: string, m:
     .is("released_at", null)
     .in("external_id", jobs.map((j) => j.id))
     .select("id");
-  if (freshErr) throw new RetryError(freshErr.message);
+  if (freshErr) throw dbError(freshErr);
   const ids = [...waiting, ...(fresh ?? []).map((r) => r.id as string)];
   if (ids.length) {
     const { data } = await db.from("job_matches").select("id, title, company_name, fit_score").in("id", ids);
@@ -63,7 +63,7 @@ async function ingest(db: SupabaseClient, userId: string, jobs: LinkedInEmailJob
     location: j.location,
   }));
   const { data, error } = await db.rpc("ch_ingest_matches", { p_user: userId, p_rows: rows, p_status: status });
-  if (error) throw new RetryError(error.message);
+  if (error) throw dbError(error);
   return (data as { added: number }).added;
 }
 

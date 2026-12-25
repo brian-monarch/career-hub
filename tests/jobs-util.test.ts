@@ -1,7 +1,7 @@
 // Run with: npm test (Node's built-in test runner; Node 22 strips the types).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectAts, employerMatches, isProductLeadershipTitle, isWorkdayHost, keepPay, listedPay, reasonTunesScoring, safeUrl, UNAVAILABLE_REASON, wholeDollars } from "../shared/jobs-util.ts";
+import { detectAts, employerMatches, isProductLeadershipTitle, isWorkdayHost, keepPay, listedPay, reasonTunesScoring, safeUrl, UNAVAILABLE_REASON, wholeDollars, yearlyDollars } from "../shared/jobs-util.ts";
 
 test("employerMatches: same company under a legal or longer name", () => {
   assert.ok(employerMatches("Best Buy Co., Inc.", "Best Buy"));
@@ -96,4 +96,14 @@ test("listedPay: how the job board's pay is given to the scorer", () => {
   assert.equal(listedPay({ comp_min: null, comp_max: 220000 }), "$220,000 a year");
   assert.equal(listedPay({ comp_min: 70, comp_max: 90 }), undefined);
   assert.equal(listedPay({ comp_min: null, comp_max: null }), undefined);
+});
+
+test("yearlyDollars: other currencies, months and hours aren't taken for a yearly salary", () => {
+  const none = { comp_min: null, comp_max: null };
+  assert.deepEqual(yearlyDollars({ min: 180000, max: 220000, currency: "USD", interval: "per-year-salary" }), { comp_min: 180000, comp_max: 220000 });
+  assert.deepEqual(yearlyDollars({ min: 180000, max: 220000, currency: "USD", interval: "1 YEAR" }), { comp_min: 180000, comp_max: 220000 });
+  assert.deepEqual(yearlyDollars({ max: 220000 }), { comp_min: null, comp_max: 220000 });
+  assert.deepEqual(yearlyDollars({ min: 180000, max: 220000, currency: "CAD", interval: "per-year-salary" }), none);
+  assert.deepEqual(yearlyDollars({ min: 15000, max: 18000, currency: "USD", interval: "per-month-salary" }), none);
+  assert.deepEqual(yearlyDollars(undefined), none);
 });

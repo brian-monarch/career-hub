@@ -136,13 +136,16 @@ async function recentDismissals() {
     .map((d) => ({ title: (d.title as string) ?? "", company: (d.company_name as string) ?? "", reason: (d.dismiss_reason as string | null) ?? null }));
 }
 
-async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "comp_min" | "comp_max" | "description">) {
+async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "title" | "company_name" | "url" | "location" | "comp_min" | "comp_max" | "fit_detail" | "description">) {
   const description = await loadDescription(m);
   if (!description || description.length < 40) return null;
+  // On a rescore, pay the last score read from the description isn't the job board's: read it fresh.
+  const read = (m.fit_detail as Fit | null)?.parsed;
+  const listed = read?.comp_min != null || read?.comp_max != null ? {} : m;
   const res = await callApi<ScoreResponse>("/api/jobs-score", {
     profile,
     dismissals: await recentDismissals(),
-    posting: { title: m.title, company: m.company_name, url: m.url ?? undefined, location: m.location ?? undefined, pay: listedPay(m), description: description.slice(0, 60000) },
+    posting: { title: m.title, company: m.company_name, url: m.url ?? undefined, location: m.location ?? undefined, pay: listedPay(listed), description: description.slice(0, 60000) },
   });
   const f = res.fit;
   unwrap(
@@ -152,7 +155,7 @@ async function scoreMatch(profile: SearchProfile, m: Pick<JobMatch, "id" | "titl
         fit_score: f.fit_score,
         fit_summary: f.headline,
         fit_detail: f,
-        ...keepPay(f.parsed, m),
+        ...keepPay(f.parsed, listed),
       })
       .eq("id", m.id),
   );

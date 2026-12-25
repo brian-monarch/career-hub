@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { adminClient } from "../server/admin.js";
 import { badRequest, json } from "../server/http.js";
-import { isRetryable, RetryError } from "../server/retry.js";
+import { dbError, isRetryable } from "../server/retry.js";
 import { profileForSyncToken } from "../server/syncToken.js";
 import { ingestLinkedInEmail } from "../server/linkedinEmail.js";
 import { linkedInEmailKind } from "../shared/linkedinEmail.js";
@@ -194,12 +194,23 @@ async function handle(db: SupabaseClient, userId: string, roles: Role[], m: Msg,
       .eq("user_id", userId)
       .eq("stage", role.stage)
       .select("id");
-    if (error) throw new RetryError(error.message);
+    if (error) throw dbError(error);
     if (!moved?.length) {
       await save(db, userId, { ...row, state: "suggested", auto: false, decided_at: null });
       return "suggested";
     }
+    const before = role.stage;
     role.stage = d.to_stage; // later emails in this batch see the new stage
+    try {
+      await save(db, userId, row);
+    } catch (err) {
+      // A move with no record has no Undo, so take it back. The email is read again next hour.
+      role.stage = before;
+      const { error: backErr } = await db.from("postings").update({ stage: before }).eq("id", role.id).eq("user_id", userId).eq("stage", d.to_stage);
+      if (backErr) console.error("[email-status] couldn't undo a move", role.id, backErr.message);
+      throw err;
+    }
+    return d.state;
   }
   await save(db, userId, row);
   return d.state;
@@ -207,7 +218,7 @@ async function handle(db: SupabaseClient, userId: string, roles: Role[], m: Msg,
 
 async function insert(db: SupabaseClient, row: Record<string, unknown>) {
   const { error } = await db.from("email_updates").upsert(row, { onConflict: "user_id,gmail_id", ignoreDuplicates: true });
-  if (error) throw new RetryError(error.message);
+  if (error) throw dbError(error);
 }
 
 /** Saves the update, then a notification about it (which never blocks the update itself). */

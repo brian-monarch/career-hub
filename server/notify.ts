@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateVAPIDKeys, sendNotification } from "web-push";
-import { inQuietHours, isPushEndpoint, localDay, taskNotices, toPushes, type Notice, type PushPayload } from "../shared/notices.js";
+import { inQuietHours, isPushEndpoint, localDay, pushGroups, taskNotices, type Notice, type PushPayload } from "../shared/notices.js";
 import { STALL_DAYS } from "../shared/digest.js";
 
 /** The job feed's day is Central too (api/job-feed.ts). */
@@ -43,7 +43,8 @@ export async function runNotices(db: SupabaseClient, userId: string, now = new D
 
   // One already read in the app doesn't need to ring.
   const total: Sent = { sent: 0, failed: 0 };
-  for (const payload of toPushes(claimed.filter((n) => !n.read_at))) {
+  const unsent: string[] = [];
+  for (const { payload, ids } of pushGroups(claimed.filter((n) => !n.read_at))) {
     // Already claimed above, so an error here has to count as a failed push, or these would never ring.
     const r = await pushToDevices(db, userId, payload).catch((err: Error): Sent => {
       console.error("[push]", err.message);
@@ -51,9 +52,13 @@ export async function runNotices(db: SupabaseClient, userId: string, now = new D
     });
     total.sent += r.sent;
     total.failed += r.failed;
+    if (r.failed && !r.sent) unsent.push(...ids);
   }
-  // Nothing got through: let the next check try again.
-  if (total.failed && !total.sent) await db.from("notifications").update({ pushed_at: null }).in("id", claimed.map((n) => n.id));
+  // These reached no device: let the next check try them again.
+  if (unsent.length) {
+    const { error: backErr } = await db.from("notifications").update({ pushed_at: null }).in("id", unsent);
+    if (backErr) console.error("[notify] couldn't put notices back", backErr.message);
+  }
 
   await db.from("notifications").delete().eq("user_id", userId).lt("created_at", new Date(now.getTime() - KEEP_DAYS * DAY).toISOString());
   return { ...total, held: false };

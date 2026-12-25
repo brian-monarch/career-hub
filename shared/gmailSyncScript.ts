@@ -29,8 +29,12 @@ function setup() {
     .forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger("syncJobEmail").timeBased().everyHours(1).create();
   setupDailyEmail();
-  syncJobEmail();
-  setupLinkedInJobs();
+  // If the first sync stops partway, the hourly one picks it up; the LinkedIn check still has to be installed.
+  try {
+    syncJobEmail();
+  } finally {
+    setupLinkedInJobs();
+  }
 }
 
 /** Installs (or reinstalls) only the daily email, around noon. Safe to run again. */

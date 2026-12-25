@@ -104,7 +104,10 @@ export function taskNotices(input: {
 }
 
 /** One push per topic, so a morning with six things rings at most three times. */
-export function toPushes(notices: (Notice & { id: string })[]): PushPayload[] {
+export const toPushes = (notices: (Notice & { id: string })[]): PushPayload[] => pushGroups(notices).map((g) => g.payload);
+
+/** The same pushes, each with the notices it is about, so one that fails can be tried again on its own. */
+export function pushGroups(notices: (Notice & { id: string })[]): { payload: PushPayload; ids: string[] }[] {
   const groups: [string, (n: number) => string, (Notice & { id: string })[]][] = [
     ["jobs", (n) => `${n} batches of new roles`, notices.filter((n) => n.kind === "jobs")],
     ["companies", (n) => `${n} updates from companies`, notices.filter((n) => n.kind === "email" || n.kind === "status")],
@@ -112,9 +115,10 @@ export function toPushes(notices: (Notice & { id: string })[]): PushPayload[] {
   ];
   return groups.flatMap(([key, title, g]) => {
     if (!g.length) return [];
+    const ids = g.map((n) => n.id);
     // ?open= marks it read, then goes to the role or page it is about.
-    if (g.length === 1) return [{ title: cut(g[0].title, 120), body: cut(g[0].body, 300), url: `/notifications?open=${g[0].id}`, tag: g[0].tag }];
-    return [{ title: title(g.length), body: cut(list(g.map((n) => n.title)), 300), url: "/notifications", tag: key }];
+    if (g.length === 1) return [{ ids, payload: { title: cut(g[0].title, 120), body: cut(g[0].body, 300), url: `/notifications?open=${g[0].id}`, tag: g[0].tag } }];
+    return [{ ids, payload: { title: title(g.length), body: cut(list(g.map((n) => n.title)), 300), url: "/notifications", tag: key } }];
   });
 }
 
