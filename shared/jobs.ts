@@ -24,6 +24,7 @@ export const ScoreRequestSchema = z.object({
     company: z.string().max(200).optional(),
     url: z.string().max(2000).optional(),
     location: z.string().max(300).optional(),
+    pay: z.string().max(200).optional().describe("Base pay the job board listed outside the description."),
     description: z.string().min(40).max(60000),
   }),
   dismissals: z
