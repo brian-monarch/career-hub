@@ -44,7 +44,11 @@ export async function runNotices(db: SupabaseClient, userId: string, now = new D
   // One already read in the app doesn't need to ring.
   const total: Sent = { sent: 0, failed: 0 };
   for (const payload of toPushes(claimed.filter((n) => !n.read_at))) {
-    const r = await pushToDevices(db, userId, payload);
+    // Already claimed above, so an error here has to count as a failed push, or these would never ring.
+    const r = await pushToDevices(db, userId, payload).catch((err: Error): Sent => {
+      console.error("[push]", err.message);
+      return { sent: 0, failed: 1 };
+    });
     total.sent += r.sent;
     total.failed += r.failed;
   }
